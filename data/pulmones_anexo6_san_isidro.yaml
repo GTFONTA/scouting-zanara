@@ -1,0 +1,60 @@
+# Manzanas con pulmón de manzana dibujado en el Anexo VI del C.O.U. de San Isidro (Art. 1.2.1.2 Ap. B, reglamentación 3).
+# Fuente: texto de los Decretos 2611/94 y 3244/16 en docs/COU_San_Isidro_TO2022.txt (líneas 18150 a 18340).
+# Los dibujos (fojas 440 a 668 del Expte. 1465/15) se publican aparte: "Separata Anexo VI - Pulmones de Manzana",
+# Boletín Oficial Edición Extra Nº 1034 (2017), bajado el 29/11/2026 a data/fuentes/anexo6_pulmones/ y digitalizado con
+# tools/fase6_anexo6.py en data/pulmones_anexo6_san_isidro.geojson (la calculadora usa el dibujo). Las manzanas de esta
+# lista sin lámina en ese boletín (Decreto 2611/94) siguen con la fórmula E = 0,30 / 0,35 x A, marcadas para verificar.
+# Las fórmulas del Art. 1.2.1.2 son "referenciales" para las manzanas que no están en el anexo (las trata la O.T.).
+#
+# Clave: circunscripción-sección. Valores: número de manzana como en la nomenclatura ("88a"), o "fraccion 1".
+
+con_dibujo:
+  "Índice 1 - Acassuso Área Central":
+    III-C: [153, 154, 155, 159, 169, 170, 171, 172]
+  "Índice 2 - Acassuso fuera del Área Central":
+    III-C: [162, 163, 164, 165, 166, 167, 168, 169, 173, 174]
+  "Índice 3 - Beccar Área Central":
+    VIII-B: [99]
+    VIII-D: [85, 88a, 89, 90, 91, 92, 93, 94, 95]
+  "Índice 4 - Beccar fuera del Área Central":
+    VIII-B: [95]
+    VIII-C: [83]
+    VIII-D: [99, 100]
+    VIII-E: [163, 165, 166, 169, 170, 171, 174, 175, 176, 179, fraccion 1, 180, 181, 182]
+  "Índice 5 - Martínez Área Central":
+    III-E: [294, 295, 296, 297, 298, 315, 316, 317, 318, 319, 331, 332, 333, 334, 335]
+  "Índice 6 - Martínez fuera del Área Central":
+    III-E: [327, 328, 329, 330, 336, 337, 338, 344, 345, 346, 347]
+    III-F: [347, 348, 349, 350, 351]
+    III-G: [431, 432, 433, 434, 435, 437, 438, 442, 443]
+    III-H: [514, 515, 516, 517, 518, 519, 521, 522, 527, 528]
+    III-J: [579, 580, 583, fraccion 1, 584, 591, 592]
+  "Índice 7 - San Isidro Área Central":
+    I-A: [99, 100]
+    I-B: [43, 44, 45, 46, 47, 48, 49, 50, 55, 56, 57, 58, 59, 60, 61, 62, 67, 68, 69, 70, 71, 72, 73, 76, 77, 78, 79, 80, 96, 98]
+    II-A: [7, 8, 9]
+    II-C: [2, 3]
+  "Índice 8 - San Isidro fuera del Área Central":
+    II-A: [1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 20, 21, 22, 23, 26, 27, 28, 32, 33, 34, 35, 36, 37, 38, 39,
+           40, 41, 42, 43, 44, 45, 47, 48, 49]
+    II-C: [2, 3]
+  "Índice 9 - Boulogne, alrededor de la estación":
+    V-C: [142, 153, 164, 175, 187]
+    V-E: [260, 261, 262, 271, 281, 291, 292]
+    VI-C: [20, 25, 26, 27, 33, 34, 41, 42, 50, 51, 60]
+    VI-D: [90e]
+  "Índice 10 - Villa Adelina, alrededor de la estación":
+    V-D: [219, 220, 221, 231, 232, 233, 243, 245, 255, 256, 257, 265, 266, 267]
+  "Decreto 2611/94 (mantenido por el 3244/16, Art. 3)":
+    I-B: [74, 75, 84, 87, 88, 90, 91, 92, 93, 94, 95, 97]
+    II-A: [9, 46]
+    II-C: [fraccion 1]
+    III-C: [156]
+    VIII-C: [80, 81, 96, 97, 100, 101, 102]
+    VIII-D: [84, 86, 87, 88b]
+
+# Decreto 2611/94 Art. 1 b): "no corresponde trazado de pulmón" por la conformación de la manzana (las que el 3244/16
+# volvió a dibujar, VIII-B 99 y VIII-D 85 y 88a, están arriba). Ahí rige el fondo libre F = 0,5 (L - 20).
+sin_pulmon:
+  I-B: [83, 85, 86]
+  VIII-C: [82]

@@ -58,6 +58,9 @@ def reprocess(run: str, monkeypatch, tmp_path: Path) -> dict[str, str]:
 
     cfg = load_config()
     cfg["productos"]["catastro"]["cache"] = str(cache)          # absolute: path() keeps it as is
+    # the cadastral parcel (Fase 6) needs the local ARBA padrón and the Georef API: off, so the goldens test the
+    # engine without network; tests/test_padron.py covers it
+    cfg["parcela"]["activo"] = False
     items, health = load_items(run)
     processed, _ = main.process(items, cfg, [], health)
     rows = main.finish(processed, cfg)

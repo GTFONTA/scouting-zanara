@@ -16,6 +16,7 @@ productos.activo in config.yaml switches between:
 import math
 
 from . import alturas, entorno
+from .calculadora import summary as calc_summary
 from .comparables import PARTIDO
 
 NO_HOUSING = "Sin vivienda como producto"
@@ -30,7 +31,11 @@ PRODUCT_NAMES = {"multifamiliar_unidades": "multifamiliar", "agrupadas_calle": "
 
 
 def address_unknown(r: dict) -> bool:
-    """Hits located only by street or barrio go to their own block (mail, Sheet), below the located ones."""
+    """Hits located only by street or barrio go to their own block (mail, Sheet), below the located ones.
+    With parcela.activo (Fase 6), so does every hit whose cadastral parcel couldn't be confirmed (Gonzalo,
+    28/11/2026: a hit in the main lists needs its parcel)."""
+    if r.get("ubicacion_catastral") and r["ubicacion_catastral"] != "confirmada":
+        return True
     return r.get("flag_confianza") == "aproximada_barrio"
 
 
@@ -287,6 +292,40 @@ def _lots_approval(u: dict) -> int:
     return max([_lots(u)] + [u[k] or 0 for k in WITH_APPROVAL])
 
 
+def zone_shares(r: dict) -> dict[str, float]:
+    """Share of the parcel in each zone (padron.apply_parcel, 'Rm1:0.750,Cma1:0.250'); {} if one zone or unknown."""
+    out = {}
+    for item in (r.get("cuotas_zona") or "").split(","):
+        z, _, sh = item.partition(":")
+        if z and sh:
+            out[z] = float(sh)
+    return out if len(out) > 1 else {}
+
+
+def _per_zone(pairs: list, shares: dict, key) -> dict:
+    """The best (row, units) of each zone of the parcel, by `key`."""
+    best = {}
+    for x, u in pairs:
+        z = x.get("_cand", x["zona"])
+        if z in shares and (z not in best or key((x, u)) > key(best[z])):
+            best[z] = (x, u)
+    return best
+
+
+def _prorate_units(best: dict, shares: dict) -> dict:
+    """Units of the whole parcel when each zone only counts on its share (C.O.U. 1.2.2.7 D, reglamentación 12):
+    the units of the zone's row for the whole parcel x its share, rounded down; None if no zone allows the product.
+    Scaling the whole-parcel units keeps the size thresholds (5.000 m2 calle interna, 1 ha UE) on the whole parcel."""
+    dominant = max(best, key=lambda z: shares[z])
+    out = dict(best[dominant][1])
+    for k in PRODUCTS:
+        vals = [(u[k], shares[z]) for z, (_, u) in best.items() if u[k] is not None]
+        out[k] = sum(_floor(v * sh) for v, sh in vals) if vals else None
+    out["unidades_por_derecho"] = max(out[k] or 0 for k in BY_RIGHT)
+    out["unidades_con_aprobacion"] = max([out["unidades_por_derecho"]] + [out[k] or 0 for k in WITH_APPROVAL])
+    return out
+
+
 def front_matters(r: dict, normativa: dict, p: dict) -> bool:
     """A nearby zone counts lots or houses and the surface alone gives enough of them: the front can decide."""
     rows = [row for z in (r.get("zonas_candidatas") or "").split(",") if z for row in normativa.get(z, [])]
@@ -309,7 +348,8 @@ def _evaluate_products(r: dict, cfg: dict, normativa: dict, medians: dict) -> di
     if s < cfg["zonificacion"]["superficie_min_prefiltro"]:
         out["motivo_descarte"] = "superficie_menor_prefiltro"
         return out
-    rows = [row for z in (r.get("zonas_candidatas") or "").split(",") if z for row in normativa.get(z, [])]
+    # _cand: the zone name of the plan the row came from (Ca1C of the plan is the Ca1-AC row), for the parcel shares
+    rows = [{**row, "_cand": z} for z in (r.get("zonas_candidatas") or "").split(",") if z for row in normativa.get(z, [])]
     lat, lon = r.get("lat_usada") or r.get("lat"), r.get("lon_usada") or r.get("lon")
     heights = alturas.for_config(cfg)
 
@@ -339,19 +379,61 @@ def _evaluate_products(r: dict, cfg: dict, normativa: dict, medians: dict) -> di
     evals = [(x, units(x, s, front, p)) for x in rows]
     hits, near = [], []
 
+    # Fase 6, paso 3: the parcel calculator (calculadora.py, main._Parcels.calc), per zone row. With
+    # parcela.calculadora its m2 replace the zone's FOT (envelope on the real lot, alternatives that need a wide lot
+    # or a given street); a zone whose multifamiliar alternatives the lot doesn't meet is only a near miss
+    calc = r.get("_calc") or {}
+    use_calc = bool(calc) and bool((cfg.get("parcela") or {}).get("calculadora"))
+
+    def fm(x: dict) -> float | None:
+        res = calc.get(x["zona"]) if use_calc else None
+        return res["fot_efectivo"] if res and res["permitido"] and res["fot_efectivo"] else _fot_multi(x, s, front, p)
+
+    def mf(x: dict) -> str:
+        status, res = multifamiliar(x, s, p), (calc.get(x["zona"]) if use_calc else None)
+        if res is None or status == "No":
+            return status
+        if status == "Condicional":          # only an alternative of the code that enables it (Cm1 on Av. Ader)
+            return "Sí" if res["permitido"] and res.get("habilita") else "Condicional"
+        return "Sí" if res["permitido"] else "Condicional"
+
     # vía multifamiliar: highest FOT among the nearby zones that allow it (Condicional: at most a near miss)
-    multi = [(x, u) for x, u in evals if multifamiliar(x, s, p) == "Sí" and _fot_multi(x, s, front, p)] or \
-            [(x, u) for x, u in evals if multifamiliar(x, s, p) == "Condicional" and _fot_multi(x, s, front, p)]
-    zm, um = max(multi, key=lambda t: _fot_multi(t[0], s, front, p)) if multi else (None, None)
+    multi = [(x, u) for x, u in evals if mf(x) == "Sí" and fm(x)] or \
+            [(x, u) for x, u in evals if mf(x) == "Condicional" and fm(x)]
+    zm, um = max(multi, key=lambda t: fm(t[0])) if multi else (None, None)
+    shares = zone_shares(r)
+    split = None
+    if zm and shares:
+        # confirmed parcel in two or more zones (Fase 6): no choosing the best one. C.O.U. 1.1.2.3: FOT prorated by
+        # the area in each zone; 1.2.2.7 D (and its reglamentación 12): multifamiliar only on the part of the zone
+        # that allows it, with that zone's FOT. The whole-parcel reading (1.2.2.7 B: an intermediate lot may take the
+        # less restrictive use on its whole buildable area) is kept only as a near miss
+        best_m = _per_zone(multi, shares, lambda t: fm(t[0]))
+        fot_part = sum(shares[z] * fm(x) for z, (x, _) in best_m.items())
+        others = {z: max((_f(x["fot"]) or 0 for x, _ in evals if x.get("_cand") == z), default=0)
+                  for z in shares if z not in best_m}
+        fot_whole = fot_part + sum(shares[z] * f for z, f in others.items())
+        um = _prorate_units(best_m, shares)
+        zm = best_m[max(best_m, key=lambda z: shares[z])][0]
+        # the best zone on the whole lot: what rules if the lot is frentista to an avenue whose zone governs all its
+        # frentista lots (Art. 2.1.2) and the vectorized plan cut it short
+        zb = max((x for x, _ in best_m.values()), key=lambda x: fm(x))
+        split = (fot_part, fot_whole, fm(zb), zb["zona"])
+        detail = " + ".join(f"{z} {shares[z]:.0%} x FOT {fm(x):g}" for z, (x, _) in best_m.items())
+        rest = f"; sin multifamiliar: {', '.join(f'{z} {shares[z]:.0%}' for z in others)}" if others else ""
+        r.setdefault("alertas", []).append(
+            f"predio_en_dos_zonas_prorrateado ({detail}{rest} = FOT {fot_part:.2f} sobre todo el lote; Art. 1.1.2.3 y "
+            f"1.2.2.7 D. Confirmar en el plano qué zona rige por el frente: Art. 2.1.2)")
     if zm:
-        out["zona_fot_usado"], out["fot_usado"] = zm["zona"], _fot_multi(zm, s, front, p)
+        out["zona_fot_usado"], out["fot_usado"] = zm["zona"], (split[0] if split else fm(zm))
         if premio_factible(zm, s, front, p):
             r.setdefault("alertas", []).append("premio_ley_8912_aplicado")
     elif normativa.get(r.get("zona_fot_usado") or ""):         # no multifamiliar nearby: FOT only as a reference
         out["zona_fot_usado"] = normativa[r["zona_fot_usado"]][0]["zona"]
     fot = out.get("fot_usado") or r.get("fot_usado")
     forbidden = False
-    if zm and fot:                   # height (Tigre: Ord. 4448/26) and density can leave part of the FOT unused
+    if zm and fot and not split:     # height (Tigre: Ord. 4448/26) and density can leave part of the FOT unused
+        # (a prorated parcel only happens with parcela.activo, San Isidro so far, which has none of those caps)
         fot, limits, forbidden = _caps(zm, fot, r, cfg, s, front)
         out["fos_efectivo"] = r.pop("fos_efectivo", None)
         out["fot_efectivo"], out["limite_fot"] = round(fot, 2), "; ".join(limits)
@@ -361,7 +443,7 @@ def _evaluate_products(r: dict, cfg: dict, normativa: dict, medians: dict) -> di
     if zm and forbidden:
         why_multi = "multifamiliar_prohibido_ord_4448"
     elif zm:
-        allowed = multifamiliar(zm, s, p) == "Sí"
+        allowed = mf(zm) == "Sí"
         m2, inc = s * fot, price / (s * fot)
         if m2 <= c["m2_construibles_min"]:
             why_multi = "m2_insuficientes"
@@ -371,11 +453,34 @@ def _evaluate_products(r: dict, cfg: dict, normativa: dict, medians: dict) -> di
             near.append("multifamiliar")
         else:
             why_multi = "incidencia_alta"
+        if split and allowed and why_multi in ("m2_insuficientes", "incidencia_alta") and split[2] > split[0]:
+            # prorated it doesn't close, but it would with one zone on the whole lot: a near miss, never lost
+            m2b = s * split[2]
+            if m2b > c["m2_construibles_min"] and price / m2b < c["incidencia_casi_max_usd"]:
+                near.append("multifamiliar solo si una zona rige todo el lote")
+                m2w = s * split[1]
+                r.setdefault("alertas", []).append(
+                    f"una_zona_en_todo_el_lote (con {split[3]} en todo el lote: FOT {split[2]:g}, {m2b:.0f} m2, "
+                    f"incidencia {price / m2b:.0f} USD/m2, si es frentista a la avenida de esa zona, Art. 2.1.2; "
+                    f"con el uso multifamiliar en todo el lote y el FOT de cada zona, Art. 1.2.2.7 B: FOT "
+                    f"{split[1]:.2f}, {m2w:.0f} m2, incidencia {price / m2w:.0f} USD/m2, si la profundidad no pasa "
+                    f"la mitad de la manzana)")
+                why_multi = ""
+
+    cz = calc.get(out.get("zona_fot_usado") or "")
+    if cz:
+        out["m2_calculadora"], out["fot_calculadora"] = cz["m2"], cz["fot_efectivo"]
+        out["tope_calculadora"] = cz["tope"] if cz["permitido"] else "no cumple"
+        out["calculadora"] = calc_summary(cz)
 
     # vía loteo / agrupadas: lots or houses (flats have their own vía, with its 1.300 m2 minimum), in the nearby
     # zone that yields the most of them
     with_lots = [(x, u) for x, u in evals if any(u[k] is not None for k in LOTS)]
     zl, ul = max(with_lots, key=lambda t: (_lots(t[1]), _lots_approval(t[1]))) if with_lots else (None, None)
+    if zl and shares:            # parcel in two zones: each zone's lots or houses only on its part (1.2.2.7 D)
+        best_l = _per_zone(with_lots, shares, lambda t: (_lots(t[1]), _lots_approval(t[1])))
+        ul = _prorate_units(best_l, shares)
+        zl = best_l[max(best_l, key=lambda z: shares[z])][0]
     if zl and density_boost(zl, s, front, p) > 1 and "premio_ley_8912_aplicado" not in r.get("alertas", []):
         r.setdefault("alertas", []).append("premio_ley_8912_aplicado")      # San Fernando: more houses (3.20.4)
 

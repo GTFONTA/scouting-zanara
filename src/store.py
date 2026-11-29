@@ -39,6 +39,7 @@ OPP_COLUMNS_PRODUCTS = [
     "otros_links", "maps_link", "estado", "flags",
     "novedad", "precio_anterior", "fecha_ultima_vista", "seccion", "portal", "titulo", "alertas", "partidas_catastro",
     "id", "ids_duplicados",
+    "ubicacion_catastral", "zonas_parcela",          # Fase 6 (parcela.activo); empty otherwise
 ]
 RUN_COLUMNS = ["fecha", "avisos_por_portal", "portales_con_falla", "avisos_distintos", "oportunidades", "casi",
                "oportunidades_nuevas", "casi_nuevas", "bajas_de_precio", "descartes_por_motivo", "errores"]
@@ -76,7 +77,9 @@ def _row_values(r: dict, today: str) -> dict:
         "otros_links": r.get("otros_links") or "",
         "maps_link": f"https://www.google.com/maps?q={r['lat_usada']:.6f},{r['lon_usada']:.6f}" if r.get("lat_usada") else "",
         "fecha_ultima_vista": today,
-        "seccion": "sin dirección — revisar" if r.get("flag_confianza") == "aproximada_barrio" else "con dirección",
+        "seccion": ("sin parcela confirmada — revisar" if r.get("ubicacion_catastral") not in (None, "", "confirmada")
+                    else "sin dirección — revisar" if r.get("flag_confianza") == "aproximada_barrio"
+                    else "con dirección"),
         "portal": r["portal"],
         "titulo": r.get("titulo") or "",
         "alertas": r.get("alertas") or "",
@@ -86,7 +89,7 @@ def _row_values(r: dict, today: str) -> dict:
         **{k: r.get(k) for k in ("via", "mejor_producto", "unidades_por_derecho", "unidades_con_aprobacion",
                                  "usd_por_unidad_derecho", "valor_lote_estimado", "ratio_compra_reventa",
                                  "unidades_loteo", "comparables", "frente_m", "frente_fuente", "zona_unidades",
-                                 "flags", "partidas_catastro")},
+                                 "flags", "partidas_catastro", "ubicacion_catastral", "zonas_parcela")},
         # expected profit per m2 (rentabilidad.activo, Gonzalo 23/11/2026)
         "rentabilidad_usd_m2": r.get("rent_diferencia_usd_m2"), "rentabilidad_pct": r.get("rent_margen_pct"),
         "rentabilidad_por": r.get("rent_por") or "", "costo_total_usd_m2": r.get("rent_costo_total_usd_m2"),

@@ -130,7 +130,10 @@ def dedupe(rows: list[dict], cfg: dict) -> list[dict]:
         conf = CONFIDENCE_RANK.get(r.get("flag_confianza") or "", 3)
         if not products:
             return conf, inc
-        return conf, RESULT_RANK.get(r["resultado"], 3), inc
+        # Fase 6 (parcela.activo): the copy whose cadastral parcel was confirmed says what the lot really is, even if
+        # another copy (its zone taken near the pin) looks better
+        parcel = 0 if r.get("ubicacion_catastral") == "confirmada" else 1
+        return parcel, conf, RESULT_RANK.get(r["resultado"], 3), inc
 
     kept = []
     for members in groups.values():

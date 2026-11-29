@@ -1,0 +1,164 @@
+# Calculadora por parcela de San Isidro: m2 construibles de vivienda multifamiliar sobre el polígono real del lote.
+# Fuente: C.O.U. de San Isidro, texto ordenado del Boletín Oficial extra 1173 (docs/COU_San_Isidro_TO2022.txt),
+# leído el 29/11/2026. Cada zona tiene una o más alternativas; se usa la que más m2 da entre las que el lote cumple.
+#
+# Por alternativa:
+#   fot        FOT de la hoja de zona.
+#   fos        FOS de la hoja de zona.
+#   altura     altura máxima de la hoja (m). Niveles = altura / 2,80 m redondeado hacia abajo (Gonzalo, 29/11/2026).
+#   pb_libre   la zona exige planta baja libre (Ra1, hoja 2.9): ese nivel no suma.
+#   niveles_hoja  cuando la hoja fija la cantidad de niveles ("planta baja y dos pisos"), se usa esa.
+#   retiro_frente  m desde la línea municipal (Art. 1.2.1.4.1 y hoja de zona).
+#   laterales  m de retiro sobre cada costado que no da a la calle; 0 = entre medianeras.
+#   fondo      E0.30 / E0.35: pulmón de manzana, profundidad edificable E = 0,30 o 0,35 x lado de la manzana
+#              (Art. 1.2.1.2 Ap. B). Es la fórmula "referencial" del código: en las manzanas del Anexo VI
+#              (data/pulmones_anexo6_san_isidro.yaml) rige el dibujo y el resultado lo marca.
+#              F: fondo libre F = 0,5 (L - 20) (Art. 1.2.1.2 Ap. A). Fn: fondo libre fijo de n m.
+#   fondo_min  fondo libre mínimo en m (3 por defecto; 4 donde la hoja lo pide).
+#   condiciones  lo que el lote tiene que cumplir para esta alternativa:
+#              ancho_mayor_a / ancho_min (m de frente), sup_min (m2), calle (regex sobre las calles a las que es
+#              frentista según el catastro), localidad (regex), no_calle (regex: no es frentista a esa calle),
+#              radio / no_radio (radios de la zona escritos en el plano de zonificación, data/radios_san_isidro.geojson;
+#              si el plano no muestra radio en el lote la condición pasa y el resultado pide verificarlo).
+#   flags      avisos que acompañan al resultado (en el mail y la planilla).
+#   art        artículos que la sostienen.
+#   habilita   la alternativa habilita el multifamiliar en una zona que en general no lo admite (Cm1 en Av. Ader).
+
+general:
+  altura_piso_m: 2.8                 # Gonzalo, 29/11/2026: 2,80 m por piso en todos los casos
+  modulo_cochera_m2: 25              # Art. 1.2.2.1 inc. 2: 18 a 25 m2 por vehículo con circulaciones
+  rampa_m2: 40                       # supuesto: rampa a subsuelo
+  cocheras_por_unidad: 1.5           # Art. 1.2.2.1 inc. 9: San Isidro, Acassuso, Martínez, Villa Adelina y Beccar
+  cocheras_por_unidad_localidad: {Boulogne: 1.0}
+  subsuelos_alerta: 3                # alerta si las cocheras piden esta cantidad de subsuelos o más
+  pulmon_reduccion_sup_max: 600      # Art. 1.2.1.2 Ap. B inc. 5 a: con menos de 600 m2 el retiro de fondo puede quedar en 15 m
+  pulmon_reduccion_fondo_m: 15
+  # Art. 1.2.4.1: calles a ensanchar (nueva línea municipal a esta distancia del eje). Con cesión voluntaria el FOT se
+  # aplica sobre el lote más lo cedido (inc. 8 y reglamentación 17). Por ahora solo se informa (los tramos no se verifican).
+  ensanches:
+    "ader": 10.5
+    "rol[oó]n": 10.0
+    "uruguay": 10.0
+    "ingenieros": 10.0
+    "camino real": 10.0
+    "cuyo|colombres": 10.0
+    "entre r[ií]os": 10.0
+    "hait[ií]": 10.0
+    "frers": 10.0
+    "gurruchaga|ravelo": 10.0
+    "tomkinson": 10.0
+    "yrigoyen|irigoyen": 8.75
+    "pacheco|edison": 8.75
+    "s[aá]enz pe[ñn]a": 8.75
+    "san mart[ií]n": 8.75
+    "paran[aá]": 8.75
+    "thames": 8.5
+
+zonas:
+  Ra1:
+    - {nombre: torre, fot: 2.2, fos: 0.6, altura: 25, pb_libre: true, retiro_frente: 3, laterales: 5, fondo: E0.30,
+       art: "Hoja Ra1 2.2, 2.5 a (Hm 25 m) y 2.9 (PB libre); Art. 1.2.1.4.2 B"}
+    - {nombre: entre medianeras, fot: 2.2, fos: 0.6, altura: 12, pb_libre: true, retiro_frente: 3, laterales: 0, fondo: E0.30,
+       art: "Hoja Ra1 2.2, 2.5 b (Hm 12 m) y 2.9 (PB libre); Art. 1.2.1.9 B"}
+  Ra2:
+    - {nombre: torre, fot: 2.2, fos: 0.6, altura: 20, retiro_frente: 3, laterales: 4, fondo: E0.30,
+       art: "Hoja Ra2 2.2 y 2.5 a (Hm 20 m); Art. 1.2.1.4.2 B"}
+    - {nombre: entre medianeras, fot: 2.0, fos: 0.6, altura: 12, retiro_frente: 3, laterales: 0, fondo: E0.30,
+       art: "Hoja Ra2 2.2 y 2.5 b (Hm 12 m)"}
+  Ra3:
+    - {nombre: torre, fot: 2.2, fos: 0.6, altura: 20, retiro_frente: 3, laterales: 5, fondo: E0.30,
+       art: "Hoja Ra3 2.2 y 2.5 a (Hm 20 m); Art. 1.2.1.4.2 B"}
+    - {nombre: entre medianeras, fot: 2.0, fos: 0.6, altura: 12, retiro_frente: 3, laterales: 0, fondo: E0.30,
+       art: "Hoja Ra3 2.2 y 2.5 b (Hm 12 m)"}
+  Rma1:
+    - {nombre: Villa Adelina radios 4 y 6, fot: 1.5, fos: 0.6, niveles_hoja: 3, retiro_frente: 3, laterales: 0, fondo: E0.35,
+       fondo_min: 4, condiciones: {radio: [4, 6], ancho_mayor_a: 15, sup_min: 400},
+       art: "Hoja Rma1 2.2, 2.5 (PB y dos pisos) y 2.13 d"}
+    - {nombre: multifamiliar, fot: 1.5, fos: 0.6, niveles_hoja: 3, retiro_frente: 3, laterales: 0, fondo: E0.35,
+       condiciones: {no_radio: [4, 6]}, art: "Hoja Rma1 2.2 y 2.5 (PB y dos pisos, o PB libre y tres)"}
+  Rma2:
+    - {nombre: multifamiliar, fot: 1.8, fos: 0.6, altura: 9.5, retiro_frente: 3, laterales: 0, fondo: E0.35,
+       art: "Hoja Rma2 2.2 y 2.5 (9,50 m; con 11,50 m la PB es libre, Art. 1.2.1.10 inc. 4 b: también 3 niveles)"}
+  Rma2-AC:
+    - {nombre: multifamiliar, fot: 1.8, fos: 0.6, altura: 9.5, retiro_frente: 3, laterales: 0, fondo: E0.35,
+       art: "Hoja Rma2 2.2 y 2.5"}
+  Rma3:
+    - {nombre: multifamiliar, fot: 1.5, fos: 0.6, niveles_hoja: 3, retiro_frente: 3, laterales: 0, fondo: E0.35,
+       art: "Hoja Rma3 2.2 y 2.5 (PB y dos pisos, o PB libre y tres)"}
+  Rma4:
+    - {nombre: urbanización especial, fot: 1.0, fos: 0.25, altura: 11, retiro_frente: 5, laterales: 5, fondo: F,
+       flags: ["Rma4: siempre Urbanización Especial (Art. 1.2.1.1)"], art: "Hoja Rma4 2.1 a 2.5 (Hm 11 m)"}
+  Rma5:
+    - {nombre: con cloaca y parcela mínima, fot: 1.8, fos: 0.6, altura: 9.5, retiro_frente: 3, laterales: 0, fondo: E0.35,
+       fondo_min: 4, condiciones: {ancho_min: 15, sup_min: 400}, flags: ["FOT 1,8 solo con agua y cloaca"],
+       art: "Hoja Rma5 2.2 B (*) (+20% con parcela de 15 m y 400 m2); 2.5 (con 11,50 m la PB es libre)"}
+    - {nombre: con cloaca, fot: 1.5, fos: 0.6, altura: 9.5, retiro_frente: 3, laterales: 0, fondo: E0.35, fondo_min: 4,
+       flags: ["FOT 1,5 solo con agua y cloaca (sin cloaca 1,2)"], art: "Hoja Rma5 2.2 B"}
+  APP/2:
+    - {nombre: multifamiliar, fot: 1.8, fos: 0.6, altura: 9.5, retiro_frente: 3, laterales: 0, fondo: E0.35,
+       flags: ["APP/2: todos los proyectos los evalúa el D.E. con los lineamientos del Área de Preservación Patrimonial"],
+       art: "Hoja APP/2 2.1 a 2.5 (Hm 9,50 m); E de Art. 1.2.1.2 B (0,35 supuesto)"}
+  Rm2:
+    - {nombre: multifamiliar, fot: 1.0, fos: 0.6, altura: 8.5, retiro_frente: 0, laterales: 0, fondo: E0.35,
+       flags: ["Rm2: tratamiento particular de las O.T. (entorno patrimonial)"], art: "Hoja Rm2 2.2 a 2.5 (Hm 8,50 m) y 2.13"}
+  Rm4:
+    - {nombre: multifamiliar, fot: 1.2, fos: 0.6, niveles_hoja: 3, retiro_frente: 3, laterales: 0, fondo: F,
+       flags: ["Rm4: multifamiliar solo con agua corriente y cloaca"], art: "Hoja Rm4 2.2 a 2.6 y 2.13 b (PB y dos pisos)"}
+  Ca1:
+    - {nombre: torre, fot: 3.0, fos: 0.6, altura: 27.5, retiro_frente: 3, laterales: 5, fondo: E0.30,
+       condiciones: {no_radio: [1, 2, 6, 7]},
+       flags: ["Ca1: torre suspendida también entre R. S. Peña, Márquez, E. Díaz y Avellaneda (Ord. 7405)"],
+       art: "Hoja Ca1 2.2, 2.3 b y 2.5 a (Hmt 27,50 m); Ord. 7405 (sin torre en los radios 1, 2, 6 y 7)"}
+    - {nombre: entre medianeras, fot: 1.8, fos: 0.6, altura: 11.5, retiro_frente: 0, laterales: 0, fondo: E0.30,
+       art: "Hoja Ca1 2.2 y 2.5 c (11,50 m, último piso retirado 3 m); Art. 1.2.1.9 A"}
+  Ca1-AC:
+    - {nombre: torre, fot: 3.0, fos: 0.6, altura: 27.5, retiro_frente: 3, laterales: 5, fondo: E0.30,
+       condiciones: {no_radio: [1, 2, 6, 7]},
+       flags: ["Ca1: torre suspendida también entre R. S. Peña, Márquez, E. Díaz y Avellaneda (Ord. 7405)"],
+       art: "Hoja Ca1 2.2, 2.3 b y 2.5 a (Hmt 27,50 m); Ord. 7405 (sin torre en los radios 1, 2, 6 y 7)"}
+    - {nombre: entre medianeras, fot: 1.8, fos: 0.6, altura: 11.5, retiro_frente: 0, laterales: 0, fondo: E0.30,
+       art: "Hoja Ca1 2.2 y 2.5 c; Art. 1.2.1.9 A"}
+  Cma1:
+    - {nombre: multifamiliar, fot: 1.8, fos: 0.6, altura: 11.5, retiro_frente: 0, laterales: 0, fondo: E0.35,
+       art: "Hoja Cma1 2.2 a 2.5 (11,50 m; en Cma se puede ocupar la PB, Art. 1.2.1.10 inc. 4 b)"}
+  Cma2:
+    - {nombre: multifamiliar, fot: 1.8, fos: 0.6, altura: 11.5, retiro_frente: 0, laterales: 0, fondo: E0.35,
+       art: "Hoja Cma2 2.2 a 2.5 (retiro de 1,75 m solo en PB)"}
+  Cma3:
+    - {nombre: radio 3 (Av. Ader), fot: 1.8, fos: 0.6, altura: 11.5, retiro_frente: 3, laterales: 0, fondo: F, fondo_min: 4,
+       condiciones: {radio: [3], calle: "ader", ancho_mayor_a: 17},
+       flags: ["Av. Ader: proyecto tratado por las O.T., cesión del ensanche y dársena (Hoja Cma3 2.13 j)",
+               "11,50 m: la hoja lo admite en el radio 3, el Art. 1.2.1.10 inc. 4 nombra solo el radio 2 (con 9,50 m son 3 niveles)"],
+       art: "Hoja Cma3 radio 3, 2.2 y 2.13 (ancho > 17 m, también por unificación)"}
+    - {nombre: radio 2 (Av. Rolón), fot: 1.8, fos: 0.6, altura: 11.5, retiro_frente: 0, laterales: 0, fondo: F, fondo_min: 4,
+       condiciones: {radio: [2]}, art: "Hoja Cma3 radio 2, 2.1 a 2.5"}
+    - {nombre: radio 1 (Villa Adelina Este), fot: 1.8, fos: 0.6, altura: 11.5, retiro_frente: 0, laterales: 0, fondo: E0.35,
+       fondo_min: 4, condiciones: {radio: [1], ancho_mayor_a: 15, sup_min: 400},
+       flags: ["11,50 m: la hoja lo admite en el radio 1, el Art. 1.2.1.10 inc. 4 nombra solo el radio 2 (con 9,50 m son 3 niveles)"],
+       art: "Hoja Cma3 radio 1, 2.1 a 2.5 y 2.13"}
+  Cma4:
+    - {nombre: con cloaca y parcela mínima, fot: 1.8, fos: 0.6, altura: 11.5, retiro_frente: 0, laterales: 0, fondo: E0.35,
+       fondo_min: 4, condiciones: {ancho_min: 15, sup_min: 400}, flags: ["FOT 1,8 solo con agua y cloaca"],
+       art: "Hoja Cma4 2.2 B (*); 2.5 (PB y hasta 3 pisos)"}
+    - {nombre: con cloaca, fot: 1.5, fos: 0.6, altura: 11.5, retiro_frente: 0, laterales: 0, fondo: E0.35, fondo_min: 4,
+       flags: ["FOT 1,5 solo con agua y cloaca (sin cloaca 1,2)"], art: "Hoja Cma4 2.2 B"}
+  Cm1:
+    - {nombre: Av. Ader (radio 9a), habilita: true, fot: 1.8, fos: 0.6, altura: 8.5, retiro_frente: 3, laterales: 0, fondo: F,
+       fondo_min: 4, condiciones: {radio: [9a], calle: "ader", ancho_mayor_a: 17},
+       flags: ["Av. Ader: proyecto tratado por las O.T., cesión del ensanche y dársena (Hoja Cm1 2.13 b)"],
+       art: "Hoja Cm1 2.13 b (multifamiliar en Av. Ader entre El Indio y Paraná, ancho > 17 m)"}
+  Cm2:
+    - {nombre: multifamiliar, fot: 1.5, fos: 0.5, altura: 9.5, retiro_frente: 3, laterales: 3, fondo: F,
+       flags: ["Cm2 (Av. del Libertador): un retiro lateral de 3 m con menos de 30 m de frente, dos desde 30 m"],
+       art: "Hoja Cm2 2.1 a 2.5 (Hm 9,50 m)"}
+  Cm5:
+    - {nombre: FOS 0,4 y 12 m, fot: 1.2, fos: 0.4, altura: 12, retiro_frente: 5, laterales: 5, fondo: F,
+       art: "Hoja Cm5 2.1 a 2.5"}
+  CR1-A:
+    - {nombre: sector A hasta 11,50 m, fot: 2.5, fos: 0.6, altura: 11.5, retiro_frente: 5, laterales: 4, fondo: F15,
+       art: "Hoja CR1 sector A (Rl 4 m hasta 11,50 m)"}
+    - {nombre: sector A, fot: 2.5, fos: 0.6, altura: 41, retiro_frente: 5, laterales: 6, fondo: F15,
+       flags: ["CR1: premio hasta +20% por Art. 47 Ley 8912 (no incluido)"], art: "Hoja CR1 sector A (Hm 41 m)"}
+  CR1-B:
+    - {nombre: sector B, fot: 1.2, fos: 0.6, altura: 11.5, retiro_frente: 5, laterales: 4, fondo: F10,
+       art: "Hoja CR1 sector B (Hm 11,50 m)"}

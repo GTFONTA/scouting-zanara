@@ -65,6 +65,26 @@ productos:
     # Rb y Rmb2 frentistas a estas vías: hasta +100% de agrupadas (Art. 1.2.1.16)
     calles_via_rapida: [sucre, colectora, panamericana, camino real, patagonia, acceso norte, acceso tigre, ramal tigre]
 
+# Fase 6, paso 2 (plan del 28/11/2026): la parcela catastral de cada aviso, sin depender solo del pin (src/padron.py).
+# Parcela confirmada (el pin y la calle coinciden en un lote con la superficie del aviso): la zona sale de la parcela,
+# no de la mejor zona a 30/150 m del pin, y el frente de sus lados FRENTE de ARBA. Sin parcela confirmada, la regla
+# de antes, y el hit va al bloque "Sin parcela confirmada — revisar a mano" (Gonzalo, 28/11/2026).
+# Prendido desde la corrida del 30/11/2026 (Gonzalo, 28/11/2026). Los demás municipios lo apagan en su municipio.yaml.
+parcela:
+  activo: true
+  padron: san_isidro               # data/padron/<padron>_parcelas.json.gz y _lados (tools/fase6_padron.py)
+  departamento_georef: San Isidro  # para ubicar la altura con la API Georef
+  # una zona cuenta para la parcela si cubre al menos esta parte de su superficie: los límites de zona van por eje
+  # de calle (C.O.U. Art. 2.1.2), así que menos que esto se toma como error de vectorización del plano y se reparte.
+  # Con dos zonas o más se prorratea (Arts. 1.1.2.3 y 1.2.2.7 D): cada zona da FOT y unidades solo sobre su parte,
+  # y el multifamiliar solo sobre la parte de la zona que lo admite. Si con una sola zona en todo el lote cerraría
+  # (lote frentista a avenida, Art. 2.1.2, o 1.2.2.7 B), va como "casi"
+  cuota_min_zona: 0.2
+  # Fase 6, paso 3: calculadora por parcela (data/calculadora_<padron>.yaml). Siempre se calcula y se informa en la
+  # columna "calculadora"; con true, sus m2 reemplazan al FOT de la zona en la vía multifamiliar.
+  # Prendida desde la corrida del 30/11/2026 (Gonzalo, 29/11/2026), con los pulmones dibujados del Anexo VI.
+  calculadora: true
+
 zonificacion:
   zonas_geojson: data/zonas_san_isidro.geojson
   fot_csv: data/fot_por_zona.csv

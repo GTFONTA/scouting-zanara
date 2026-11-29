@@ -40,7 +40,11 @@ COLUMNS = FIELDS + [
     "ratio_compra_reventa",
     "requiere_cloaca", "gran_predio",
     "tipologia_portal",
-] + rentabilidad.COLUMNS
+] + rentabilidad.COLUMNS + [
+    # Fase 6 (parcela.activo): the cadastral parcel of the listing, found from its pin and its address
+    "ubicacion_catastral", "zonas_parcela", "candidatas_catastro", "street_view_candidatas",
+    "m2_calculadora", "fot_calculadora", "tope_calculadora", "calculadora",
+]
 MAPPERS = {"zonaprop": from_zonaprop, "mercadolibre": from_mercadolibre}
 
 
@@ -57,6 +61,93 @@ def _use_cadastre(r: dict, cat: dict | None) -> None:
         r["frente_m"], r["frente_fuente"] = cat["frente"], "catastro"
 
 
+class _Parcels:
+    """Fase 6 (parcela.activo): each listing's cadastral parcel from the local padrón (src/padron.py)."""
+
+    def __init__(self, cfg: dict):
+        from .padron import Padron
+        self.c, self.cfg = cfg["parcela"], cfg
+        self.error, self.padron, self.minor = None, None, []
+        self.states = Counter()
+        try:
+            z = cfg["zonificacion"]
+            self.padron = Padron(self.c["padron"], path(z["calles_geojson"]), ROOT, path(z["zonas_geojson"]),
+                                 self.c.get("parametros"))
+        except (FileNotFoundError, OSError, ValueError, KeyError) as e:
+            self.error = (f"no se pudo cargar el padrón catastral ({type(e).__name__}: {e}); "
+                          "se usa la regla de antes (correr tools/fase6_padron.py)")
+            print(self.error)
+        self.generic, self.georef = set(), {}
+        self.calculadora = None
+        if self.padron:
+            from .calculadora import Calculadora
+            self.calculadora = Calculadora(self.padron, self.c["padron"])
+
+    def prepare(self, rows: list[dict]) -> None:
+        """Before locating: the pins publishers reuse for many streets, and the street numbers from Georef."""
+        if not self.padron:
+            return
+        from .padron import generic_pins, georef_batch, georef_query
+        self.generic = generic_pins(rows)
+        if self.generic:
+            n = sum(1 for r in rows if self.generic_pin(r))
+            self.minor.append(f"{len(self.generic)} pines genéricos (el mismo pin en avisos de calles distintas, "
+                              f"{n} avisos): no se usan como ubicación")
+        cache_file = ROOT / "data" / "cache_georef.json"
+        self.georef = json.loads(cache_file.read_text(encoding="utf-8")) if cache_file.exists() else {}
+        try:
+            georef_batch([georef_query(r) for r in rows if not r["motivo_descarte"]], self.c["departamento_georef"],
+                         "Buenos Aires", self.georef)
+            cache_file.write_text(json.dumps(self.georef, ensure_ascii=False), encoding="utf-8")
+        except Exception as e:                            # noqa: BLE001 - without Georef the whole street is searched
+            self.minor.append(f"API Georef sin respuesta ({type(e).__name__}): se buscó en la calle entera")
+
+    def generic_pin(self, r: dict) -> bool:
+        return r.get("lat") is not None and (round(float(r["lat"]), 5), round(float(r["lon"]), 5)) in self.generic
+
+    def apply(self, r: dict, locator) -> bool:
+        """True if the parcel is confirmed and its zone replaces the pin's."""
+        if not self.padron:
+            return False
+        from .padron import apply_parcel, georef_query
+        pin_ok = r.get("flag_confianza") in ("exacta", "geocodificada") and not self.generic_pin(r)
+        x = {"direccion": r.get("direccion"), "superficie_m2": r.get("superficie_m2"),
+             "frente_aviso_m": r.get("frente_m") if r.get("frente_fuente") == "aviso" else None,
+             "fondo_aviso_m": r.get("fondo_m"),
+             "lat": r.get("lat_usada") if pin_ok else None, "lon": r.get("lon_usada") if pin_ok else None}
+        q = georef_query(r)
+        m = self.padron.match(x, self.georef.get(q) if q else None)
+        self.states[m["estado"]] += 1
+        zone = apply_parcel(r, m, locator.fot, self.c["cuota_min_zona"])
+        if m["estado"] == "confirmada":
+            _use_cadastre(r, {"frente": m["frente_catastro"], "superficie": m["superficie_catastro"],
+                              "partidas": m["partidas"]})
+        return zone
+
+    def calc(self, r: dict, normativa: dict) -> None:
+        """Fase 6, paso 3: the parcel calculator for each zone of a confirmed parcel (r["_calc"], zone row -> result).
+        evaluate.py uses it only with parcela.calculadora; its summary goes to the row either way."""
+        if not self.calculadora or r.get("ubicacion_catastral") != "confirmada" or not r.get("_idx"):
+            return
+        out = {}
+        for z in (r.get("zonas_candidatas") or "").split(","):
+            for row in normativa.get(z, []):
+                if row["zona"] not in out:
+                    try:
+                        res = self.calculadora.calc(r["_idx"], row["zona"], r["superficie_m2"], r.get("localidad") or "")
+                    except Exception as e:                 # never stops the run: the zone's FOT is used instead
+                        self.minor.append(f"calculadora {r['id']}: {type(e).__name__}: {e}")
+                        res = None
+                    if res:
+                        out[row["zona"]] = res
+        r["_calc"] = out
+
+    def health(self) -> dict:
+        return {"portal": "catastro local (padrón ARBA)", "paginas_ok": 0, "avisos": self.states["confirmada"],
+                "errores": [self.error] if self.error else [], "falla": bool(self.error),
+                "avisos_menores": self.minor + [", ".join(f"{k} {v}" for k, v in self.states.most_common())]}
+
+
 def process(items_by_portal: dict[str, list[dict]], cfg: dict, comps_history: list[dict] | None = None,
             health: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
     """Normalize, locate and evaluate every listing: (rows, this run's small-lot comparables).
@@ -64,6 +155,7 @@ def process(items_by_portal: dict[str, list[dict]], cfg: dict, comps_history: li
     z, c, p = cfg["zonificacion"], cfg["criterio"], cfg["productos"]
     locator = Locator(cfg)
     cadastre = Catastro(cfg) if p["activo"] else None
+    parcels = _Parcels(cfg) if (cfg.get("parcela") or {}).get("activo") else None
     normalized, seen = [], set()
     for portal, items in items_by_portal.items():
         for item in items:
@@ -73,6 +165,8 @@ def process(items_by_portal: dict[str, list[dict]], cfg: dict, comps_history: li
             seen.add(r["id"])
             normalized.append(r)
     share_surface(normalized, cfg)                   # a lot corrected from one publication's text serves the others
+    if parcels:
+        parcels.prepare(normalized)
     comps, medians = [], {}
     if p["activo"]:                                  # small lots, before the surface prefilter drops them
         comps = comparables.collect(normalized, locator, cfg)
@@ -91,9 +185,16 @@ def process(items_by_portal: dict[str, list[dict]], cfg: dict, comps_history: li
             loc = locator.locate(r)
             r["motivo_descarte"] = loc.pop("motivo_descarte", "")
             r.update(loc)
+        if parcels and not r["motivo_descarte"]:
+            parcels.apply(r, locator)
         if p["activo"] and not r["motivo_descarte"]:
             r["localidad"] = locator.localidad(r)
-            if r.get("flag_confianza") in ("exacta", "geocodificada") and front_matters(r, locator.normativa, p):
+            if parcels:
+                parcels.calc(r, locator.normativa)
+            # the old pin-only lookup, for lots the padrón couldn't confirm (never on a generic pin: it would
+            # take any parcel of the right size there)
+            if r.get("ubicacion_catastral") != "confirmada" and not (parcels and parcels.generic_pin(r)) and \
+                    r.get("flag_confianza") in ("exacta", "geocodificada") and front_matters(r, locator.normativa, p):
                 _use_cadastre(r, cadastre.lookup(r))
     if p["activo"]:          # the parcel found for one publication of a lot serves the others (other pins)
         share_front([r for r in normalized if not r["motivo_descarte"]], cfg)
@@ -111,6 +212,8 @@ def process(items_by_portal: dict[str, list[dict]], cfg: dict, comps_history: li
         cadastre.save()
         if health is not None:
             health.append(cadastre.health())
+    if parcels and health is not None:
+        health.append(parcels.health())
     if health is not None:
         health.extend(dollar_health(rows, cfg))
     return rows, comps
@@ -160,6 +263,9 @@ def _summary_products(rows: list[dict]) -> list[str]:
     front = Counter(r.get("frente_fuente") or "desconocido" for r in evaluated)
     lines = [f"Frente del lote en los evaluados: catastro={front['catastro']}, aviso={front['aviso']}, "
              f"calculado={front['calculado']}, desconocido={front['desconocido']}"]
+    states = Counter(r.get("ubicacion_catastral") for r in evaluated if r.get("ubicacion_catastral"))
+    if states:
+        lines.append("Parcela catastral en los evaluados: " + ", ".join(f"{k}={v}" for k, v in states.most_common()))
 
     def fmt(r):
         rep = f" | x{r['cantidad_publicaciones']}" if r.get("cantidad_publicaciones", 1) > 1 else ""
@@ -177,6 +283,9 @@ def _summary_products(rows: list[dict]) -> list[str]:
     titles = {"multifamiliar": "OPORTUNIDADES MULTIFAMILIAR", "loteo_agrupadas": "OPORTUNIDADES LOTEO / AGRUPADAS",
               "gran_predio": "GRANDES PREDIOS (>= 3.000 m2, sin filtro de precio)", "casi": "CASI-OPORTUNIDADES",
               "sin_direccion": "SIN DIRECCIÓN — REVISAR (FOT y unidades de la zona más favorable de la calle o localidad)"}
+    if states:               # Fase 6: hits without a confirmed parcel share the block
+        titles["sin_direccion"] = ("SIN PARCELA CONFIRMADA O SIN DIRECCIÓN — REVISAR A MANO (FOT y unidades de la zona "
+                                   "más favorable cerca del pin, de la calle o de la localidad)")
     for key, block in sections(rows).items():
         lines.append(f"--- {titles[key]} ({len(block)}) ---")
         lines += [fmt(r) for r in block]
@@ -220,6 +329,10 @@ def finish(processed: list[dict], cfg: dict) -> list[dict]:
 
 def run(args) -> None:
     cfg = load_config(args.municipio)
+    if getattr(args, "con_parcela", False):
+        cfg.setdefault("parcela", {})["activo"] = True
+    if getattr(args, "con_calculadora", False):
+        cfg.setdefault("parcela", {})["calculadora"] = True
     m = cfg["municipio"]
     if m["en_prueba"] and not os.environ.get("MAIL_TO_OVERRIDE"):
         # a municipio in its trial weeks: the mail only to mail.para, or to the first address of MAIL_TO
@@ -294,6 +407,10 @@ def main():
     ap.add_argument("--sin-mail", action="store_true", help="no mandar el mail")
     ap.add_argument("--mail-a", help="mandar el mail solo a esta dirección (pruebas)")
     ap.add_argument("--municipio", default=None, help="slug de municipios/<slug>/ (por defecto san_isidro)")
+    ap.add_argument("--con-parcela", action="store_true",
+                    help="Fase 6: zona de la parcela catastral (parcela.activo) solo para esta corrida")
+    ap.add_argument("--con-calculadora", action="store_true",
+                    help="Fase 6: m2 de la calculadora por parcela (parcela.calculadora) solo para esta corrida")
     args = ap.parse_args()
     if args.mail_a:
         os.environ["MAIL_TO_OVERRIDE"] = args.mail_a

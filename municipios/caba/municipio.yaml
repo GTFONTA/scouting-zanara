@@ -92,3 +92,8 @@ sheet:
 
 mail:
   asunto: "Scouting CABA — {n} oportunidades nuevas ({fecha})"
+
+# Fase 6: la parcela catastral (padrón ARBA) solo está armada para San Isidro; se hereda de config.yaml
+parcela:
+  activo: false
+  calculadora: false             # reglas solo para San Isidro (data/calculadora_san_isidro.yaml)

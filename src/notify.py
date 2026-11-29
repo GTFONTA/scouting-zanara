@@ -144,6 +144,18 @@ def render_report(rows, health, changes, n_raw, cfg) -> tuple[str, str]:
 
 # ---------------------------------------------------------------- Fase 4 (productos.activo)
 
+STATES = {   # Fase 6 (src/padron.py): why a hit's parcel isn't confirmed
+    "ambigua": "varios lotes de la calle tienen esa superficie y el pin no desempata",
+    "sin_parcela": "ningún lote de la calle tiene esa superficie (¿superficie mal cargada?)",
+    "probable_por_direccion": "la dirección apunta a un solo lote, pero el pin no lo confirma",
+    "pin_otra_calle": "el lote del pin no da a la calle del aviso",
+    "sin_calle": "el aviso no dice una calle reconocible",
+    "sin_superficie": "sin superficie",
+    "confirmada_sin_calle": "lote del pin, sin calle en el aviso para confirmarlo",
+    "confirmada_sin_zona": "lote confirmado, pero fuera de la capa de zonas (hueco del plano): zona tomada del pin",
+}
+
+
 def _n(v, unit="") -> str:
     return "" if v in (None, "") else f"{unit}{v:,.0f}".replace(",", ".")
 
@@ -169,10 +181,19 @@ def _hit_rows(rows: list[dict], columns: list[tuple[str, callable]], with_old_pr
         if front_matters and "frente_desconocido" in (r.get("alertas") or "") and \
                 ("loteo" in via or "multifamiliar" not in via):             # the front doesn't change flats
             notes.append("<b style='color:#b60'>⚠ frente desconocido: unidades calculadas solo por superficie</b>")
+        state = r.get("ubicacion_catastral")
         if r.get("partidas_catastro"):
             front = f", frente {r['frente_catastro_m']:g} m" if r.get("frente_catastro_m") else ", sin lado de frente"
+            zones = f"; zonas de la parcela: {html.escape(r['zonas_parcela'])}" if r.get("zonas_parcela") else ""
             notes.append(f"Catastro ARBA: partida {html.escape(r['partidas_catastro'])} "
-                         f"({_n(r['superficie_catastro_m2'])} m²{front})")
+                         f"({_n(r['superficie_catastro_m2'])} m²{front}{zones})")
+        if state and state != "confirmada":
+            views = (r.get("street_view_candidatas") or "").split()
+            notes.append(f"<b style='color:#b60'>Parcela sin confirmar: {html.escape(STATES.get(state, state))}"
+                         "</b>" + (" · Street View de las candidatas: " + " ".join(
+                             f"<a href='{html.escape(u)}'>{k}</a>" for k, u in enumerate(views, 1)) if views else ""))
+        if r.get("calculadora") and "multifamiliar" in (r.get("via") or ""):
+            notes.append("Calculadora por parcela: " + html.escape(str(r["calculadora"])))
         if r.get("flags"):
             notes.append("⚑ " + html.escape(r["flags"]))
         notes.append(CHECKLIST)
@@ -327,9 +348,14 @@ def _render_products(rows, health, changes, n_raw, cfg) -> tuple[str, str]:
               f"{c['incidencia_casi_max_usd']}, multifamiliar condicional, o loteo que cierra solo con aprobación "
               "(O.T. o Urbanización Especial).</p>",
               _hit_rows(blocks["casi"], R(NEAR_COLUMNS)),
-              f"<h2>Sin dirección — revisar ({len(blocks['sin_direccion'])})</h2>",
-              "<p style='color:#666'>El aviso no da la altura: FOT y unidades de la zona más favorable de la calle, "
-              "esquina o localidad, así que pueden ser mejores que los reales.</p>",
+              *((f"<h2>Sin parcela confirmada — revisar a mano ({len(blocks['sin_direccion'])})</h2>",
+                 "<p style='color:#666'>No se pudo confirmar el lote en el catastro (el motivo va debajo de cada "
+                 "uno) o el aviso no da la altura: FOT y unidades de la zona más favorable cerca del pin, de la "
+                 "calle o de la localidad, así que pueden ser mejores que los reales.</p>")
+                if (cfg.get("parcela") or {}).get("activo") else
+                (f"<h2>Sin dirección — revisar ({len(blocks['sin_direccion'])})</h2>",
+                 "<p style='color:#666'>El aviso no da la altura: FOT y unidades de la zona más favorable de la "
+                 "calle, esquina o localidad, así que pueden ser mejores que los reales.</p>")),
               _hit_rows(blocks["sin_direccion"], R(NEAR_COLUMNS))]
     res = Counter(r["resultado"] for r in rows)
     why = Counter(r["motivo_descarte"].split(" (")[0] for r in rows if r["resultado"] == "descartado")
@@ -348,6 +374,11 @@ def _render_products(rows, health, changes, n_raw, cfg) -> tuple[str, str]:
     if changes and changes.get("sheet_url"):
         parts.append(f"<p><a href='{changes['sheet_url']}'>Abrir la Google Sheet</a></p>")
     subject = test_prefix(cfg) + cfg["mail"]["asunto"].format(n=n, fecha=today)
+    if (cfg.get("parcela") or {}).get("activo"):
+        # Fase 6: the subject counts the opportunities with their parcel confirmed; the rest are to check by hand
+        n = len(blocks["multifamiliar"]) + len(blocks["loteo_agrupadas"])
+        subject = test_prefix(cfg) + cfg["mail"]["asunto"].format(n=n, fecha=today) + (
+            f" + {len(blocks['sin_direccion'])} a revisar" if blocks["sin_direccion"] else "")
     if failed:
         subject += " — ⚠ falla en " + ", ".join(h["portal"] for h in failed)
     return subject, "<div style='font:14px Arial'>" + "\n".join(parts) + "</div>"
