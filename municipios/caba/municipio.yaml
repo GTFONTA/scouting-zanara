@@ -97,3 +97,7 @@ mail:
 parcela:
   activo: false
   calculadora: false             # reglas solo para San Isidro (data/calculadora_san_isidro.yaml)
+englobamiento:
+  activo: false                  # usa el padrón y la calculadora de San Isidro
+ranking:
+  activo: false                  # por ahora solo San Isidro

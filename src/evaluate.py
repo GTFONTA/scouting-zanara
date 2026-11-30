@@ -360,6 +360,29 @@ def _evaluate_products(r: dict, cfg: dict, normativa: dict, medians: dict) -> di
         cap = heights.cap(x["zona"], r.get("localidad"), lat, lon) if heights else None
         return bool(cap and cap["en_poligono"] and not cap["sin_multifamiliar"] and cap["pb"] >= 3)
     rows = [x for x in rows if in_sector(x)]
+    # Fase 6: the minimum lot the zone sheet fixes for the parcel's radio or manzana (calculadora.parcelamiento), with
+    # parcela.calculadora; in the "1 per minimum lot" zones (Art. 1.2.1.14 inc. 3) it also sets the grouped houses
+    parc = (r.get("_parc") or {}) if (cfg.get("parcela") or {}).get("calculadora") else {}
+
+    def with_parc(x: dict) -> dict:
+        pz = parc.get(x["zona"])
+        if not pz:
+            return x
+        for w in pz.get("avisos") or []:
+            if w not in r.setdefault("alertas", []):
+                r["alertas"].append(w)
+        note = f"parcela_minima ({pz.get('nota')})"
+        if pz.get("nota") and note not in r.setdefault("alertas", []):
+            r["alertas"].append(note)
+        if pz.get("ot"):
+            return {**x, "subdiv_sup_min": "", "subdiv_ancho_min": ""}
+        if not pz.get("sup"):
+            return x
+        y = {**x, "subdiv_sup_min": pz["sup"], "subdiv_ancho_min": pz["ancho"] or x["subdiv_ancho_min"]}
+        if "por parcela mínima" in (x.get("regla_unidades") or ""):
+            y.update(m2_terreno_por_unidad=pz["sup"], ancho_min_unidad=pz["ancho"] or x["ancho_min_unidad"])
+        return y
+    rows = [with_parc(x) for x in rows]
     if not rows:
         out["motivo_descarte"] = "zona_sin_normativa"
         return out
@@ -439,6 +462,8 @@ def _evaluate_products(r: dict, cfg: dict, normativa: dict, medians: dict) -> di
         out["fot_efectivo"], out["limite_fot"] = round(fot, 2), "; ".join(limits)
     if fot:
         out["m2_construibles"], out["incidencia_usd_m2"] = round(s * fot), round(price / (s * fot), 1)
+    # Fase 6, paso 4 (ranking.py): whether the zone used allows flats by right, for every evaluated listing
+    out["multifamiliar_estado"] = ("No" if forbidden else mf(zm)) if zm else None
     why_multi = "no_admite_multifamiliar"
     if zm and forbidden:
         why_multi = "multifamiliar_prohibido_ord_4448"

@@ -271,6 +271,20 @@ class Padron:
                 shares[z] += a / geom.area
         return sorted(((z, round(v, 3)) for z, v in shares.items() if v >= 0.01), key=lambda t: -t[1])
 
+    def _size_lead(self, pin, names: list[str], s: float) -> dict | None:
+        """The parcel under the pin, on the listing's street, whose surface doesn't match the listing's (plan Fase 6,
+        duda 2: "posible superficie mal cargada", one of the errors we look for). Only a lead: never confirmed."""
+        for j in self.tree.query(pin):
+            p = self.parcels[int(j)]
+            if p["g"].contains(pin) and set(names) & set(p["frentes"]):
+                err = p["area"] / s - 1
+                # a parcel much smaller than the listing is usually one of several parcels of the lot (or a PH unit),
+                # and one several times bigger a gated estate or an undivided block: only from -30% to +100%
+                if abs(err) > self.p["tolerancia_una_parcela"] and -0.30 <= err <= 1.0:
+                    return {"partida": p["pda"], "superficie": round(p["area"]), "error": round(err, 3)}
+                return None
+        return None
+
     def match(self, r: dict, georef_pts: list[tuple[float, float]] | None = None, use_pin: bool = True) -> dict:
         """The parcel behind listing `r` (direccion, superficie_m2, frente_aviso_m, lat/lon). georef_pts: (lat, lon) of
         the listing's street number (API Georef). use_pin=False: only the address (to measure B alone)."""
@@ -328,6 +342,8 @@ class Padron:
             views.append(f"https://www.google.com/maps/@?api=1&map_action=pano&viewpoint={lat:.6f},{lon:.6f}")
         out["street_view_candidatas"] = views
 
+        if pin_ok and names and not (a and a_on_street):
+            out["superficie_distinta"] = self._size_lead(Point(_TO_M(r["lon"], r["lat"])), names, s)
         near_pin = bool(b) and bool(pin_ok) and b[0]["dist_pin"] <= self.p["pin_desempate_m"]
         if a and a_on_street:
             best, out["estado"] = a, "confirmada"
@@ -454,6 +470,11 @@ def apply_parcel(r: dict, m: dict, fot, share_min: float) -> bool:
     if m["estado"] != "confirmada":
         if m["estado"] in ("ambigua", "probable_por_direccion", "pin_otra_calle"):
             r["street_view_candidatas"] = " ".join(m.get("street_view_candidatas") or [])
+        lead = m.get("superficie_distinta")
+        if lead:
+            r["superficie_distinta_catastro"] = (f"el pin cae en la partida {lead['partida']}, sobre la calle del aviso, "
+                                                 f"con {lead['superficie']} m2 ({lead['error']:+.0%} contra el aviso)")
+            r.setdefault("alertas", []).append("posible_superficie_mal_cargada")
         return False
     zones = m.get("zonas_parcela") or []
     r["zonas_parcela"] = "; ".join(f"{z} {s:.0%}" for z, s in zones)

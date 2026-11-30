@@ -1,0 +1,79 @@
+# Parcela mínima de subdivisión que la hoja de zona del C.O.U. de San Isidro fija distinta de la general en algunos
+# radios, manzanas o tramos (punto 1 "PARCELAMIENTO" de cada hoja; texto en docs/COU_San_Isidro_TO2022.txt).
+# La general de cada zona está en data/normativa_zonas.csv (subdiv_ancho_min, subdiv_sup_min).
+#
+# Cada excepción:
+#   radios:    radios del plano de zonificación (data/radios_san_isidro.geojson) donde rige en todo el radio
+#   manzanas:  {"circ-secc": [manzanas o "fraccion N"]} donde rige (nomenclatura de ARBA)
+#   parcial:   rige solo en un sector, tramo o acera que no se puede ubicar solo: si el lote está en esos radios
+#              (o en cualquiera, si no hay radios), no se cambia el cálculo y el aviso lleva la advertencia
+#   calles:    (con parcial) la advertencia sale solo si el lote es frentista a una de estas calles (regex)
+#   ancho / sup: la parcela mínima (sin ancho: se mantiene el general)
+#   ot:        la subdivisión la resuelve la O.T. caso por caso (no hay lotes por derecho)
+# En las zonas donde la vivienda agrupada es "1 por parcela mínima" (Art. 1.2.1.14 inc. 3: Rmb2, Rb1, Cb1) la
+# excepción también cambia las casas agrupadas.
+# Leído el 29/11/2026.
+
+Rm1:
+  - {radios: ["4"], ancho: 20, sup: 800, art: "Hoja Rm1, 1 Parcelamiento"}
+  - {manzanas: {"II-B": [104], "VII-C": [38, 39, 53], "VII-D": [6, 7, 8, 13, 21, 41, 42, 49, 50, 57]}, ancho: 20, sup: 800,
+     art: "Hoja Rm1, 1 Parcelamiento"}
+  - {radios: ["17", "21a", "21b"], ancho: 15, sup: 600, art: "Hoja Rm1, 1 Parcelamiento"}
+  - {manzanas: {"IV-A": [13, 14, 15]}, ancho: 15, sup: 600, art: "Hoja Rm1, 1 Parcelamiento (radio 8)"}
+  - {manzanas: {"V-A": ["fraccion 4"]}, ancho: 15, sup: 600, art: "Hoja Rm1, 1 Parcelamiento (radio 12, entre Thames, Curupayti, Massa y Lamadrid)"}
+  - {manzanas: {"VIII-E": [183, 184, 189, 190]}, ancho: 15, sup: 600, art: "Hoja Rm1, 1 Parcelamiento (radio 3)"}
+  - {radios: ["6"], parcial: "entre ejes de Av. A. Rolón (excluida), O'Higgins, Neuquén y Avellaneda", ancho: 15, sup: 600,
+     art: "Hoja Rm1, 1 Parcelamiento"}
+Rm3:
+  - {radios: ["7"], parcial: "entre ejes de Loria, Ader (excluida), Drago y Batalla La Florida (excluida)", ancho: 15, sup: 600,
+     art: "Hoja Rm3, 1 Parcelamiento"}
+Rmb1:
+  - {manzanas: {"IV-E": ["fraccion 3", 87, 88, 89, 90]}, sup: 2000, art: "Hoja Rmb1, 1 Parcelamiento (radio 9)"}
+  - {radios: ["1"], ancho: 25, sup: 1000, art: "Hoja Rmb1, 1 Parcelamiento"}
+Rmb2:
+  - {radios: ["1", "11"], ancho: 15, sup: 400, art: "Hoja Rmb2, 1 Parcelamiento"}
+  - {radios: ["2"], parcial: "frentistas a Roca entre Rivadavia y Av. Libertador", calles: "roca", ancho: 15, sup: 400, art: "Hoja Rmb2, 1 Parcelamiento"}
+  - {radios: ["4"], ancho: 15, sup: 600, art: "Hoja Rmb2, 1 Parcelamiento"}
+  - {manzanas: {"I-A": [1, 2, 3, 4, 7, 8, 9]}, ancho: 15, sup: 600, art: "Hoja Rmb2, 1 Parcelamiento (radio 13)"}
+  - {radios: ["10"], parcial: "sector entre J. Ingenieros, Av. Sucre, Neyer y la Colectora del Ramal a Tigre", ancho: 15, sup: 600,
+     art: "Hoja Rmb2, 1 Parcelamiento"}
+  - {radios: ["15"], ancho: 20, sup: 800, art: "Hoja Rmb2, 1 Parcelamiento"}
+  - {radios: ["14"], parcial: "entre Guido, Colectora del Ramal a Tigre, J. Ingenieros, C. Calvo, J. Navarro y Av. Blanco Encalada (excluida)",
+     ancho: 25, sup: 1000, art: "Hoja Rmb2, 1 Parcelamiento"}
+  - {radios: ["17"], parcial: "sectores entre Onelli, Don Bosco, Bergallo y Diego Palma, y entre Alsina, C. Copello, Laprida, Av. A. Rolón (excluida), O. Terrero y San José",
+     ancho: 20, sup: 800, art: "Hoja Rmb2, 1 Parcelamiento"}
+Rmb5:
+  - {radios: ["3", "7"], ancho: 15, sup: 600, art: "Hoja Rmb5, 1 Parcelamiento"}
+  - {radios: ["4"], ancho: 15, sup: 400, art: "Hoja Rmb5, 1 Parcelamiento"}
+Rb1:
+  - {radios: ["1"], ancho: 25, sup: 1000, art: "Hoja Rb1, 1 Parcelamiento"}
+  - {radios: ["2"], ancho: 15, sup: 600, art: "Hoja Rb1, 1 Parcelamiento"}
+Cma2:
+  - {radios: ["4", "5"], ancho: 25, sup: 750, art: "Hoja Cma2, 1 Parcelamiento"}
+  - {radios: ["1"], parcial: "sector entre Martín y Omar, Acassuso, Ituzaingó (incluida) y C. Beccar (incluida, ambas aceras)",
+     ancho: 25, sup: 750, art: "Hoja Cma2, 1 Parcelamiento"}
+  - {radios: ["2"], parcial: "entre Haedo y Av. Centenario (excluida)", ancho: 25, sup: 750, art: "Hoja Cma2, 1 Parcelamiento"}
+Cm1:
+  - {parcial: "frentistas a Guayaquil (acera noreste) y Godoy Cruz (acera sudeste): subdivisión a criterio de la O.T.",
+     calles: "guayaquil|godoy cruz",
+     art: "Hoja Cm1, 1 Parcelamiento"}
+  - {radios: ["3"], parcial: "el texto no deja claro si rige en todo el radio 3 o solo sobre H. Yrigoyen entre Pellegrini y San Lorenzo",
+     ancho: 20, sup: 600, art: "Hoja Cm1, 1 Parcelamiento"}
+  - {radios: ["5"], parcial: "sobre H. Yrigoyen (ambas aceras) entre Pellegrini y San Lorenzo, incluida la esquina", calles: "yrigoyen",
+     ancho: 20, sup: 600, art: "Hoja Cm1, 1 Parcelamiento"}
+  - {radios: ["11"], parcial: "sobre Paunero (ambas aceras) entre Alvear (excluida) y V. López, y Lamarca (ambas aceras)", calles: "paunero|lamarca",
+     ancho: 15, sup: 400, art: "Hoja Cm1, 1 Parcelamiento"}
+Cmb1:
+  - {parcial: "frentistas a la acera sudeste de J. Ingenieros entre Av. Sucre y Bariloche, o a la acera noreste de J. S. Fernández entre D. Savio y Laprida",
+     calles: "ingenieros|fern[aá]ndez",
+     ancho: 15, sup: 600, art: "Hoja Cmb1, 1 Parcelamiento"}
+Cmb3:
+  - {radios: ["1a", "1b"], ancho: 12, sup: 300, art: "Hoja Cmb3, 1 Parcelamiento"}
+  - {radios: ["2", "3"], ot: true, art: "Hoja Cmb3, 1 Parcelamiento (cada subdivisión la trata la O.T.)"}
+Cb1:
+  - {radios: ["7", "8"], ancho: 15, sup: 400, art: "Hoja Cb1, 1 Parcelamiento"}
+  - {radios: ["2"], ancho: 20, sup: 800, art: "Hoja Cb1, 1 Parcelamiento"}
+  - {radios: ["3", "4"], ancho: 12, sup: 300, art: "Hoja Cb1, 1 Parcelamiento"}
+  - {radios: ["6"], parcial: "acera sudoeste", ancho: 15, sup: 400, art: "Hoja Cb1, 1 Parcelamiento"}
+  - {radios: ["5"], parcial: "acera sudoeste: 12 m y 300 m2; entre Navarro y Guido (ambas aceras): 25 m y 1.000 m2",
+     art: "Hoja Cb1, 1 Parcelamiento"}

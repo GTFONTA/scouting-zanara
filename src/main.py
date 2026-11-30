@@ -15,7 +15,7 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
-from . import comparables, fetch, rentabilidad
+from . import comparables, englobamiento, fetch, ranking, rentabilidad
 from .catastro import Catastro
 from .config import DEFAULT_MUNICIPIO, ROOT, load_config, path
 from .dedupe import dedupe, share_front, share_surface
@@ -42,9 +42,9 @@ COLUMNS = FIELDS + [
     "tipologia_portal",
 ] + rentabilidad.COLUMNS + [
     # Fase 6 (parcela.activo): the cadastral parcel of the listing, found from its pin and its address
-    "ubicacion_catastral", "zonas_parcela", "candidatas_catastro", "street_view_candidatas",
+    "ubicacion_catastral", "zonas_parcela", "candidatas_catastro", "street_view_candidatas", "superficie_distinta_catastro",
     "m2_calculadora", "fot_calculadora", "tope_calculadora", "calculadora",
-]
+] + englobamiento.COLUMNS + ["multifamiliar_estado"] + ranking.COLUMNS
 MAPPERS = {"zonaprop": from_zonaprop, "mercadolibre": from_mercadolibre}
 
 
@@ -134,13 +134,33 @@ class _Parcels:
             for row in normativa.get(z, []):
                 if row["zona"] not in out:
                     try:
-                        res = self.calculadora.calc(r["_idx"], row["zona"], r["superficie_m2"], r.get("localidad") or "")
+                        # a listing of several parcels is already a unification (Ra premium, Art. 1.2.1.3)
+                        res = self.calculadora.calc(r["_idx"], row["zona"], r["superficie_m2"], r.get("localidad") or "",
+                                                    lots=len(r["_idx"]))
                     except Exception as e:                 # never stops the run: the zone's FOT is used instead
                         self.minor.append(f"calculadora {r['id']}: {type(e).__name__}: {e}")
                         res = None
                     if res:
                         out[row["zona"]] = res
+                if row["zona"] not in r.get("_parc", {}):
+                    # the minimum lot of the lot's radio or manzana (data/parcelamiento_<slug>.yaml)
+                    try:
+                        pz = self.calculadora.parcelamiento(r["_idx"], row["zona"])
+                    except Exception as e:                 # noqa: BLE001 - the general minimum lot is used
+                        self.minor.append(f"parcelamiento {r['id']}: {type(e).__name__}: {e}")
+                        pz = None
+                    if pz:
+                        r.setdefault("_parc", {})[row["zona"]] = pz
         r["_calc"] = out
+        # the zone layer (Fase 0 vectorization) against the label the plan writes in that region: where a region holds
+        # two labels the layer took one (Almirante Brown 644 was APP2 in the layer and APP1 on the plan)
+        from shapely.ops import unary_union
+        from .calculadora import map_label
+        shown = self.calculadora.map_shows(unary_union([self.padron.parcels[i]["g"] for i in r["_idx"]]))
+        if shown and r.get("zona") and map_label(r["zona"]) != shown.split(" radio")[0]:
+            r.setdefault("alertas", []).append(
+                f"zona_dudosa_en_plano (capa de zonas: {r['zona']}, rótulo del plano en esa región: {shown}, "
+                "mirar el plano con tools/fase6_recorte_plano.py)")
 
     def health(self) -> dict:
         return {"portal": "catastro local (padrón ARBA)", "paginas_ok": 0, "avisos": self.states["confirmada"],
@@ -208,6 +228,14 @@ def process(items_by_portal: dict[str, list[dict]], cfg: dict, comps_history: li
             r["flags"] = "; ".join(flags(r, locator.normativa, cfg))
         r["alertas"] = "; ".join(r["alertas"])
         rows.append(r)
+    if parcels and parcels.calculadora and (cfg.get("englobamiento") or {}).get("activo"):
+        try:
+            eng = englobamiento.Englobador(parcels.padron, parcels.calculadora, locator.normativa, cfg)
+            eng.add_ph_listings(normalized)
+            n_pairs, n_nb = eng.listings(rows), eng.neighbours(rows)
+            parcels.minor.append(f"englobamiento: {n_pairs} pares de avisos linderos, {n_nb} hits con un lindero que suma")
+        except Exception as e:                            # noqa: BLE001 - never stops the run
+            parcels.minor.append(f"englobamiento: {type(e).__name__}: {e}")
     if cadastre:
         cadastre.save()
         if health is not None:
@@ -320,8 +348,13 @@ def finish(processed: list[dict], cfg: dict) -> list[dict]:
     """Merge the publications of the same property, add the expected profit and order: opportunities, casi, large
     lots; within each, the best profit per m2 first (rentabilidad.activo) or the lowest incidence."""
     rows = dedupe(processed, cfg)
-    rentabilidad.apply_all(rows, cfg)
-    by_profit = (cfg.get("rentabilidad") or {}).get("activo")
+    if (cfg.get("ranking") or {}).get("activo"):
+        # Fase 6, paso 4: one list per product, venta - incidencia, without costs (rentabilidad.py not used)
+        ranking.apply(rows, cfg)
+        by_profit = False
+    else:
+        rentabilidad.apply_all(rows, cfg)
+        by_profit = (cfg.get("rentabilidad") or {}).get("activo")
     rows.sort(key=lambda r: ({"oportunidad": 0, "casi": 1, "gran_predio": 2}.get(r["resultado"], 3), address_unknown(r),
                              rentabilidad.order_key(r) if by_profit else r.get("incidencia_usd_m2") or 1e9))
     return rows
@@ -333,6 +366,10 @@ def run(args) -> None:
         cfg.setdefault("parcela", {})["activo"] = True
     if getattr(args, "con_calculadora", False):
         cfg.setdefault("parcela", {})["calculadora"] = True
+    if getattr(args, "con_ranking", False):
+        cfg.setdefault("ranking", {})["activo"] = True
+    if getattr(args, "con_englobamiento", False):
+        cfg.setdefault("englobamiento", {})["activo"] = True
     m = cfg["municipio"]
     if m["en_prueba"] and not os.environ.get("MAIL_TO_OVERRIDE"):
         # a municipio in its trial weeks: the mail only to mail.para, or to the first address of MAIL_TO
@@ -409,6 +446,10 @@ def main():
     ap.add_argument("--municipio", default=None, help="slug de municipios/<slug>/ (por defecto san_isidro)")
     ap.add_argument("--con-parcela", action="store_true",
                     help="Fase 6: zona de la parcela catastral (parcela.activo) solo para esta corrida")
+    ap.add_argument("--con-ranking", action="store_true",
+                    help="Fase 6: ranking por producto sin costos (ranking.activo) solo para esta corrida")
+    ap.add_argument("--con-englobamiento", action="store_true",
+                    help="Fase 6: englobamiento (englobamiento.activo) solo para esta corrida")
     ap.add_argument("--con-calculadora", action="store_true",
                     help="Fase 6: m2 de la calculadora por parcela (parcela.calculadora) solo para esta corrida")
     args = ap.parse_args()

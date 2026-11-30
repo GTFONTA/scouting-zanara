@@ -160,8 +160,10 @@ def _n(v, unit="") -> str:
     return "" if v in (None, "") else f"{unit}{v:,.0f}".replace(",", ".")
 
 
-def _hit_rows(rows: list[dict], columns: list[tuple[str, callable]], with_old_price=False, front_matters=True) -> str:
-    """One table row per hit + a grey line below with its flags and the manual checklist."""
+def _hit_rows(rows: list[dict], columns: list[tuple[str, callable]], with_old_price=False, front_matters=True,
+              extra=None, new_ids: set | None = None) -> str:
+    """One table row per hit + a grey line below with its flags and the manual checklist. extra(r): a first note
+    line; new_ids: the ids new this week (ranking: the lists show every current listing, the new ones marked)."""
     if not rows:
         return "<p style='color:#666'>Ninguna.</p>"
     if with_old_price:
@@ -174,9 +176,12 @@ def _hit_rows(rows: list[dict], columns: list[tuple[str, callable]], with_old_pr
             links += f" · <a href='{_maps(r)}'>mapa</a>"
         if r.get("cantidad_publicaciones", 1) > 1:
             links += f" · +{r['cantidad_publicaciones'] - 1} publicaciones"
+        if new_ids is not None and r["id"] in new_ids:
+            links = "<b style='color:#06c'>NUEVO</b> · " + links
         cells = [fn(r) for _, fn in columns[:-1]] + [links]
         out.append("<tr style='border-top:1px solid #ddd'>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
-        notes = []
+        first = extra(r) if extra else ""
+        notes = [first] if first else []
         via = r.get("via") or ""
         if front_matters and "frente_desconocido" in (r.get("alertas") or "") and \
                 ("loteo" in via or "multifamiliar" not in via):             # the front doesn't change flats
@@ -192,8 +197,13 @@ def _hit_rows(rows: list[dict], columns: list[tuple[str, callable]], with_old_pr
             notes.append(f"<b style='color:#b60'>Parcela sin confirmar: {html.escape(STATES.get(state, state))}"
                          "</b>" + (" · Street View de las candidatas: " + " ".join(
                              f"<a href='{html.escape(u)}'>{k}</a>" for k, u in enumerate(views, 1)) if views else ""))
-        if r.get("calculadora") and "multifamiliar" in (r.get("via") or ""):
+        if r.get("superficie_distinta_catastro"):
+            notes.append("<b style='color:#b60'>¿Superficie mal cargada? "
+                         + html.escape(r["superficie_distinta_catastro"]) + "</b>")
+        if r.get("calculadora") and ("multifamiliar" in (r.get("via") or "") or r.get("rk_multifamiliar_puesto") or r.get("rk_multifamiliar_condicional_puesto")):
             notes.append("Calculadora por parcela: " + html.escape(str(r["calculadora"])))
+        if r.get("englobamiento"):
+            notes.append("<b>Englobamiento:</b> " + html.escape(r["englobamiento"]))
         if r.get("flags"):
             notes.append("⚑ " + html.escape(r["flags"]))
         notes.append(CHECKLIST)
@@ -311,7 +321,111 @@ NEAR_COLUMNS = [
 ]
 
 
+# ---------------------------------------------------------------- Fase 6, paso 4 (ranking.activo)
+
+def _rk_cell(prod):
+    def cell(r):
+        v = r.get(f"rk_{prod}_indicador")
+        if v is None:
+            return "-"
+        color = "#080" if v > 0 else "#b00"
+        return f"<b style='color:{color}'>{_n(v)}</b>"
+    return cell
+
+
+def _rk_columns(prod):
+    zone = (lambda r: r.get("zona_fot_usado")) if prod.startswith("multifamiliar") else (lambda r: r.get("zona_unidades"))
+    return [
+        ("#", lambda r: str(r.get(f"rk_{prod}_puesto") or "")),
+        ("Venta − incidencia USD/m²", _rk_cell(prod)),
+        ("Venta USD/m²", lambda r: _n(r.get(f"rk_{prod}_venta")) or "-"),
+        ("Incidencia USD/m²", lambda r: _n(r.get(f"rk_{prod}_incidencia"))),
+        ("Precio USD", lambda r: _n(r["precio_usd"])),
+        ("Superficie m²", lambda r: _n(r["superficie_m2"])),
+        ("Frente", _front),
+        ("Zona", lambda r: html.escape(zone(r) or "")),
+        ("Ubicación", _place),
+        ("Links", None),
+    ]
+
+
+ENGLOBE_COLUMNS = [
+    ("m² juntos", lambda r: f"<b>{_n(r.get('englobamiento_m2'))}</b>"),
+    ("Ganancia m²", lambda r: _n(r.get("englobamiento_ganancia_m2"))),
+    ("Incidencia juntos", lambda r: _n(r.get("englobamiento_incidencia_usd_m2"))),
+    ("Precio USD", lambda r: _n(r["precio_usd"])),
+    ("Ubicación", _place),
+    ("Links", None),
+]
+
+
+def _render_ranking(rows, health, changes, n_raw, cfg) -> tuple[str, str]:
+    from .ranking import PRODUCTS, TITLES
+    today = date.today().strftime("%d/%m/%Y")
+    c, p, k = cfg["criterio"], cfg["productos"], cfg["ranking"]
+    top = k.get("primeros_en_mail", 10)
+    sheet_ok = changes and "nuevas" in changes
+    new_ids = {r["id"] for r in changes["nuevas"]} if sheet_ok else None
+    drops = changes["bajas_de_precio"] if sheet_ok else []
+    parts, failed = _health(health, changes)
+    parts.append("<p style='color:#666'>Una lista por producto, ordenada por <b>venta − incidencia</b> (USD/m²), sin "
+                 "costos de obra ni margen. Entra todo lo que tiene el tamaño mínimo "
+                 f"(multifamiliar: más de {_n(c['m2_construibles_min'])} m² construibles; casas y lotes: "
+                 f"{p['unidades_min']} unidades o más) y la parcela confirmada en el catastro. Si califica para dos "
+                 f"productos, va en los dos. En el mail, los primeros {top} de cada uno; el resto, en la Sheet. "
+                 "Venta: departamento a estrenar de la localidad (informes públicos) o lote chico de la localidad "
+                 "(comparables): valores gruesos, sirven para ordenar.</p>")
+    counts = {}
+    for prod in PRODUCTS:
+        block = sorted((r for r in rows if r.get(f"rk_{prod}_puesto")), key=lambda r: r[f"rk_{prod}_puesto"])
+        counts[prod] = len(block)
+        more = f", los primeros {top}" if len(block) > top else ""
+        parts += [f"<h2>{TITLES[prod]} ({len(block)}{more})</h2>",
+                  _hit_rows(block[:top], _rk_columns(prod), front_matters=not prod.startswith("multifamiliar"),
+                            extra=lambda r, prod=prod: html.escape(r.get(f"rk_{prod}_nota") or ""), new_ids=new_ids)]
+    pairs, seen = [], set()
+    for r in rows:
+        if r.get("englobamiento_tipo") == "avisos":
+            key = frozenset((r["id"], r.get("englobamiento_con")))
+            if key not in seen:
+                seen.add(key)
+                pairs.append(r)
+    pairs.sort(key=lambda r: r.get("englobamiento_incidencia_usd_m2") or 1e9)
+    parts += [f"<h2>Englobamientos ({len(pairs)})</h2>",
+              "<p style='color:#666'>Dos avisos en parcelas linderas que juntos dan más m² que por separado "
+              "(frente o superficie que pide la zona, premio de Ra por unificación). Los linderos que no están en "
+              "venta van como dato debajo de cada aviso.</p>",
+              _hit_rows(pairs, ENGLOBE_COLUMNS)]
+    big = sorted((r for r in rows if r.get("gran_predio") and r.get("resultado") != "descartado"),
+                 key=lambda r: -r["superficie_m2"])
+    check = [r for r in rows if (r.get("ranking") or "").startswith("revisar")]
+    more = f", los primeros {top}" if len(check) > top else ""
+    parts += [f"<h2>Bajas de precio ({len(drops)})</h2>", _hit_rows(drops, NEAR_COLUMNS, with_old_price=True),
+              f"<h2>Grandes predios ({len(big)})</h2>",
+              f"<p style='color:#666'>{_n(p['sup_min_gran_predio'])} m² o más en zona con vivienda, a cualquier precio.</p>",
+              _hit_rows(big, BIG_COLUMNS),
+              f"<h2>Sin parcela confirmada — revisar a mano ({len(check)}{more})</h2>",
+              "<p style='color:#666'>Tienen el tamaño de algún producto pero no se pudo confirmar el lote en el "
+              "catastro (el motivo va debajo): las cifras son de la zona más favorable cerca del pin o de la calle.</p>",
+              _hit_rows(check[:top], [("Productos", lambda r: html.escape(r.get("ranking") or ""))] + NEAR_COLUMNS)]
+    portals = ", ".join(f"{h['portal']} {h['avisos']}" for h in health) or "reprocesado"
+    parts.append("<h2>Resumen de la corrida</h2><p>"
+                 f"Avisos bajados: {n_raw} ({portals}) · distintos: {len(rows)}<br>"
+                 + " · ".join(f"{TITLES[x]}: {counts[x]}" for x in PRODUCTS)
+                 + f" · revisar a mano: {len(check)} · englobamientos: {len(pairs)} · grandes predios: {len(big)}</p>")
+    if changes and changes.get("sheet_url"):
+        parts.append(f"<p><a href='{changes['sheet_url']}'>Abrir la Google Sheet</a></p>")
+    lead = " · ".join(f"{TITLES[x]} {counts[x]}" for x in PRODUCTS)
+    subject = (test_prefix(cfg) + f"Scouting {cfg['municipio'].get('nombre', 'San Isidro')} — ranking ({lead}) ({today})"
+               + (f" + {len(check)} a revisar" if check else ""))
+    if failed:
+        subject += " — ⚠ falla en " + ", ".join(h["portal"] for h in failed)
+    return subject, "<div style='font:14px Arial'>" + "\n".join(parts) + "</div>"
+
+
 def _render_products(rows, health, changes, n_raw, cfg) -> tuple[str, str]:
+    if (cfg.get("ranking") or {}).get("activo"):
+        return _render_ranking(rows, health, changes, n_raw, cfg)
     today = date.today().strftime("%d/%m/%Y")
     c, p = cfg["criterio"], cfg["productos"]
     sheet_ok = changes and "nuevas" in changes
