@@ -221,7 +221,7 @@ def fos_by_setbacks(zone: dict, s: float, front: float | None) -> float | None:
 
 
 def _caps(zone: dict, fot: float, r: dict, cfg: dict, s: float | None = None,
-          front: float | None = None) -> tuple[float, list[str], bool]:
+          front: float | None = None, lower: bool = True) -> tuple[float, list[str], bool]:
     """(FOT that can really be built, why it is lower than the zone's, multifamiliar forbidden by the sector).
       height   zonificacion.alturas_yaml (Tigre, Ord. 4448/26): FOS x (N + 1) levels of "PB + N", where the FOS is the
                effective one (Gonzalo, 24/11/2026): at most 1 - the absorbent share the sector demands (art. 12 g)
@@ -230,8 +230,21 @@ def _caps(zone: dict, fot: float, r: dict, cfg: dict, s: float | None = None,
       density  productos.m2_por_habitante (Tigre, Gonzalo 19/11/2026: 30; San Fernando 26/11/2026): inhabitants
                of the zone's density (with sewers if it has a potential one; raised by feasible premios where
                productos.premio_ley_8912.densidad) x m2 per inhabitant
-    Without those keys (San Isidro) the FOT doesn't change."""
+    Without those keys (San Isidro) the FOT doesn't change. lower False (the parcel calculator of Tigre already
+    applied height, setbacks and density on the real lot): only the sector's prohibitions and warnings."""
     limits, forbidden = [], False
+    if not lower:
+        heights = alturas.for_config(cfg)
+        lat, lon = r.get("lat_usada") or r.get("lat"), r.get("lon_usada") or r.get("lon")
+        cap = heights.cap(zone["zona"], r.get("localidad"), lat, lon) if heights else None
+        if cap:
+            alerts = r.setdefault("alertas", [])
+            if cap["condiciones"]:
+                alerts.append(f"condiciones_ord_4448 ({cap['condiciones']})")
+            if cap["sin_multifamiliar"]:
+                alerts.append(f"multifamiliar_prohibido_ord_4448 ({cap['fuente']})")
+            return fot, limits, cap["sin_multifamiliar"]
+        return fot, limits, False
     lat, lon = r.get("lat_usada") or r.get("lat"), r.get("lon_usada") or r.get("lon")
     heights = alturas.for_config(cfg)
     cap = heights.cap(zone["zona"], r.get("localidad"), lat, lon) if heights else None
@@ -425,6 +438,12 @@ def _evaluate_products(r: dict, cfg: dict, normativa: dict, medians: dict) -> di
             [(x, u) for x, u in evals if mf(x) == "Condicional" and fm(x)]
     zm, um = max(multi, key=lambda t: fm(t[0])) if multi else (None, None)
     shares = zone_shares(r)
+    dz = p.get("dos_zonas") or {}
+    if shares and dz.get("esquina_elige") and r.get("_esquina"):
+        # Tigre, Código art. 53 I: a corner with two zones may adopt either of them for the whole parcel
+        r.setdefault("alertas", []).append(f"esquina_en_dos_zonas ({', '.join(f'{z} {v:.0%}' for z, v in shares.items())}: "
+                                           f"se adopta la más favorable en todo el lote, {dz['esquina_elige']})")
+        shares = {}
     split = None
     if zm and shares:
         # confirmed parcel in two or more zones (Fase 6): no choosing the best one. C.O.U. 1.1.2.3: FOT prorated by
@@ -445,19 +464,21 @@ def _evaluate_products(r: dict, cfg: dict, normativa: dict, medians: dict) -> di
         detail = " + ".join(f"{z} {shares[z]:.0%} x FOT {fm(x):g}" for z, (x, _) in best_m.items())
         rest = f"; sin multifamiliar: {', '.join(f'{z} {shares[z]:.0%}' for z in others)}" if others else ""
         r.setdefault("alertas", []).append(
-            f"predio_en_dos_zonas_prorrateado ({detail}{rest} = FOT {fot_part:.2f} sobre todo el lote; Art. 1.1.2.3 y "
-            f"1.2.2.7 D. Confirmar en el plano qué zona rige por el frente: Art. 2.1.2)")
+            f"predio_en_dos_zonas_prorrateado ({detail}{rest} = FOT {fot_part:.2f} sobre todo el lote; "
+            + (dz.get("prorrateo") or "Art. 1.1.2.3 y 1.2.2.7 D. Confirmar en el plano qué zona rige por el frente: "
+                                      "Art. 2.1.2") + ")")
     if zm:
         out["zona_fot_usado"], out["fot_usado"] = zm["zona"], (split[0] if split else fm(zm))
-        if premio_factible(zm, s, front, p):
+        if premio_factible(zm, s, front, p) and not (use_calc and calc.get(zm["zona"])):
             r.setdefault("alertas", []).append("premio_ley_8912_aplicado")
     elif normativa.get(r.get("zona_fot_usado") or ""):         # no multifamiliar nearby: FOT only as a reference
         out["zona_fot_usado"] = normativa[r["zona_fot_usado"]][0]["zona"]
     fot = out.get("fot_usado") or r.get("fot_usado")
     forbidden = False
-    if zm and fot and not split:     # height (Tigre: Ord. 4448/26) and density can leave part of the FOT unused
-        # (a prorated parcel only happens with parcela.activo, San Isidro so far, which has none of those caps)
-        fot, limits, forbidden = _caps(zm, fot, r, cfg, s, front)
+    by_calc = use_calc and bool((calc.get(zm["zona"]) or {}).get("permitido")) if zm else False
+    if zm and fot and (not split or by_calc):  # height (Tigre: Ord. 4448/26) and density can leave part of the FOT
+        # unused; the parcel calculator already applied them (only the sector's prohibitions are left)
+        fot, limits, forbidden = _caps(zm, fot, r, cfg, s, front, lower=not by_calc)
         out["fos_efectivo"] = r.pop("fos_efectivo", None)
         out["fot_efectivo"], out["limite_fot"] = round(fot, 2), "; ".join(limits)
     if fot:
@@ -490,6 +511,17 @@ def _evaluate_products(r: dict, cfg: dict, normativa: dict, medians: dict) -> di
                     f"con el uso multifamiliar en todo el lote y el FOT de cada zona, Art. 1.2.2.7 B: FOT "
                     f"{split[1]:.2f}, {m2w:.0f} m2, incidencia {price / m2w:.0f} USD/m2, si la profundidad no pasa "
                     f"la mitad de la manzana)")
+                why_multi = ""
+
+        cz0 = calc.get(zm["zona"]) if use_calc else None
+        full = (cz0 or {}).get("m2_sin_escalonamiento")
+        if full and allowed and why_multi in ("m2_insuficientes", "incidencia_alta") and not split:
+            # Tigre, Ord. 4448 art. 12 k a (the intermediate height isn't defined): with the sector's height it closes
+            if full > c["m2_construibles_min"] and price / full < c["incidencia_casi_max_usd"]:
+                near.append("multifamiliar solo con la altura del sector (art. 12 k a)")
+                r.setdefault("alertas", []).append(
+                    f"escalonamiento_12k ({cz0['m2']} m2 con el escalonamiento por distancia a la avenida; con la "
+                    f"altura del sector {full} m2, incidencia {price / full:.0f} USD/m2)")
                 why_multi = ""
 
     cz = calc.get(out.get("zona_fot_usado") or "")

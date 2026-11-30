@@ -1,0 +1,60 @@
+# Calculadora por parcela de Tigre (Fase 6, src/calculadora_tigre.py). Decisiones de Gonzalo del 30/11/2026:
+#   - premio del art. 54 del Código (Ord. 1894/96) calculado lote por lote:
+#       a) por el ancho del lote;
+#       b), c) y d) la combinación que da más m2, con la altura de la parcela y una planta tipo de al menos 190 m2
+#          (el último piso puede ser más chico);
+#       e) no se tiene en cuenta.
+#   - altura por el art. 12 k de la Ord. 4448/26 (distancia a la avenida y ancho de la calle).
+# Los retiros, el FOT, el FOS y la densidad de cada zona salen de municipios/tigre/normativa_zonas.csv (planillas).
+
+general:
+  altura_piso_m: 2.8              # como San Isidro (Gonzalo, 29/11/2026)
+  planta_min_m2: 190              # planta tipo mínima (Gonzalo, 30/11/2026)
+  lateral_sin_retiro_m: 11        # art. 45 f: parcela de menos de 11 m de ancho, sin retiro lateral
+
+art_54:
+  zonas_flag: premio_ley_8912     # zonas cuya planilla trae los premios; en las otras no hay incremento
+  tope: 0.70                      # "en conjunto no podrán superar el 70%"
+  a_desde_m: 10                   # a) parcelas existentes: desde 10 m (nuevas parcelas: desde el frente mínimo)
+  a_por_m: 0.025
+  a_max: 0.25
+  b_min_m: 4                      # b) separación de cada eje divisorio lateral, mínimo 4 m
+  b_por_m: 0.03
+  b_max_por_lado: 0.15
+  b_opciones_m: [4, 5]            # 5 m ya da el máximo por lado
+  c_por_m: 0.03                   # c) retiro de frente voluntario más allá del obligatorio
+  c_max: 0.15
+  c_opciones_m: [0, 1, 2, 3, 4, 5]
+  # d) "proporcional a la reducción" del FOS: se lee 1% de FOT por cada 1% que se achica la huella respecto del FOS
+  # máximo, hasta 10% (lectura propia: el texto no da la fórmula)
+  d_max: 0.10
+  d_opciones: [0, 0.025, 0.05, 0.075, 0.10]
+
+torres:                           # Tc y Tr: torre separada de las medianeras H/10, al menos 4 m, sobre un basamento
+  zonas: [TC, Tr]
+  lateral_h_div: 10
+  lateral_min_m: 4
+  basamento_m: 7
+
+esquina:
+  angulo_min: 45                  # dos calles frentistas que se cruzan en más de este ángulo: esquina
+  sin_fondo: [C1, C2a, C2b, C3]   # art. 51 b: sin retiro de fondo en esquina (y en el basamento de Tc)
+
+art_12k:
+  # "avenidas o vías estructurantes": las clases de OSM de productos.art_12k.clases_avenida, más las calles cuyo
+  # nombre empieza así (OSM marca algunas avenidas como tertiary)
+  avenida_nombre: "^(avenida|av\\.|ruta|autopista|acceso|camino)\\b"
+  hasta_m: 50                     # hasta 50 m: la altura del sector
+  intermedia_hasta_m: 100         # de 50 a 100 m: intermedia (lectura: el promedio entre la del sector y la mínima, hacia abajo)
+  buscar_hasta_m: 400
+
+# Zonas sin altura en normativa_zonas.csv ni sector de la Ord. 4448: la altura del multifamiliar que fija la planilla
+# (clave: expresión regular sobre la zona). La Ord. 4448, donde tiene sector, prevalece.
+alturas_planilla:
+  "^(R1|R2[a-g]|R3a|R3c|R5)$":
+    altura_m: 12
+    pb_libre: true
+    fuente: "planilla, obs. d: multifamiliar con agua y cloaca hasta 12 m con planta baja libre (Decreto 1000/16)"
+  "^RM2$":
+    pb: 6
+    fuente: "planilla 11.4: multifamiliar con agua y cloaca, PB + 6"

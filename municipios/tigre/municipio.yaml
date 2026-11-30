@@ -34,6 +34,9 @@ productos:
     pb_calle_media: 8              # calle de 12 a 20 m
     pb_calle_angosta: 6            # calle de menos de 12 m (residential, living_street, unclassified, service)
     pb_escalonamiento_min: 8       # en sectores de PB+8 o más, a más de 50 m de la avenida se marca el escalonamiento
+  dos_zonas:                       # Gonzalo, 30/11/2026: esquina elige zona (art. 53 I); el resto, prorrateo y "casi"
+    esquina_elige: "Código art. 53 I"
+    prorrateo: "el Código de Tigre solo regula la esquina en dos zonas (arts. 53 I y 67): prorrateo por superficie"
   premio_ley_8912:                 # Gonzalo, 14/11/2026: usar los premios del Art. 47 cuando sea factible aplicarlos
     parcelas_min: 2                # lote de al menos 2 parcelas mínimas (y 2 frentes mínimos si se conoce el frente)
   comparables:
@@ -119,11 +122,19 @@ geocodificacion:
     tigre centro: Tigre
     delta: Primera Sección
 
-# Fase 6: la parcela catastral (padrón ARBA) solo está armada para San Isidro; se hereda de config.yaml
+# Fase 6 (Gonzalo, 30/11/2026): parcela catastral, calculadora del art. 54 y la Ord. 4448, englobamiento como "casi".
+# Prendido por Gonzalo el 30/11/2026 después de la comparación (runs/tigre/comparacion_fase6.txt).
 parcela:
-  activo: false
-  calculadora: false             # reglas solo para San Isidro (data/calculadora_san_isidro.yaml)
+  activo: true
+  padron: tigre                    # data/padron/tigre_*.json.gz (tools/fase6_padron.py --partido 057 --slug tigre)
+  departamento_georef: Tigre
+  calculadora: true
+  calculadora_tipo: tigre          # src/calculadora_tigre.py
+  calculadora_reglas: municipios/tigre/calculadora.yaml
 englobamiento:
-  activo: false                  # usa el padrón y la calculadora de San Isidro
+  activo: true
+  ph_archivo: ""                   # sin capa de PH de Tigre todavía
+  # Gonzalo, 30/11/2026: siempre "casi" (Ord. 4448 art. 12: en unificación la altura solo si cumple el art. 53 II)
+  prefijo: "CASI, unificación (Código art. 53 II y Ord. 4448 art. 12: verificar que se conceda la altura al lote unido). "
 ranking:
-  activo: false                  # por ahora solo San Isidro
+  activo: false                    # por ahora solo San Isidro

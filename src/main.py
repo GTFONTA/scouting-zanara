@@ -80,8 +80,12 @@ class _Parcels:
         self.generic, self.georef = set(), {}
         self.calculadora = None
         if self.padron:
-            from .calculadora import Calculadora
-            self.calculadora = Calculadora(self.padron, self.c["padron"])
+            if self.c.get("calculadora_tipo") == "tigre":     # Tigre: art. 54 y Ord. 4448 (src/calculadora_tigre.py)
+                from .calculadora_tigre import CalculadoraTigre
+                self.calculadora = CalculadoraTigre(self.padron, cfg)
+            else:
+                from .calculadora import Calculadora
+                self.calculadora = Calculadora(self.padron, self.c["padron"])
 
     def prepare(self, rows: list[dict]) -> None:
         """Before locating: the pins publishers reuse for many streets, and the street numbers from Georef."""
@@ -155,6 +159,11 @@ class _Parcels:
                     if pz:
                         r.setdefault("_parc", {})[row["zona"]] = pz
         r["_calc"] = out
+        if hasattr(self.calculadora, "is_corner"):          # Tigre, art. 53 I: a corner in two zones picks one
+            try:
+                r["_esquina"] = self.calculadora.is_corner(r["_idx"])
+            except Exception as e:                         # noqa: BLE001 - taken as not a corner (prorated)
+                self.minor.append(f"esquina {r['id']}: {type(e).__name__}: {e}")
         # the zone layer (Fase 0 vectorization) against the label the plan writes in that region: where a region holds
         # two labels the layer took one (Almirante Brown 644 was APP2 in the layer and APP1 on the plan)
         from shapely.ops import unary_union

@@ -108,7 +108,7 @@ class Englobador:
         alone = lambda r: r.get("alternativa") or "no cumple (" + "; ".join(r.get("descartadas") or [])[:120] + ")"  # noqa: E731
         return {"zona": zone, "m2_a": ra["m2"], "m2_b": rb["m2"], "m2": ru["m2"], "ganancia": g, "s": ru["_s"],
                 "s_a": ra["_s"], "s_b": rb["_s"], "frente": ru.get("frente_m"),
-                "detalle": f"{zone} {why}: {ru['m2']} m2 juntos contra {ra['m2']} + {rb['m2']} por separado "
+                "detalle": (self.e.get("prefijo") or "") + f"{zone} {why}: {ru['m2']} m2 juntos contra {ra['m2']} + {rb['m2']} por separado "
                            f"(solo: {alone(ra)}; lindero: {alone(rb)}). {ru.get('art') or ''}".strip(),
                 "flags": ru.get("flags") or []}
 
