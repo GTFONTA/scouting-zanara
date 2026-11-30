@@ -46,9 +46,9 @@ def test_loteo_with_internal_street_loses_the_street(san_isidro):
     r = {"resultado": "oportunidad", "via": "loteo_agrupadas", "precio_usd": 1000000, "superficie_m2": 10000,
          "mediana_usd_m2_lote": 800, "mejor_producto": "loteo con calle interna (con aprobación)", "localidad": "Beccar"}
     rentabilidad.apply(r, rentabilidad.SaleValues(san_isidro), san_isidro)
-    assert r["rent_venta_usd_m2"] == 600                     # 800 x (1 - 25% de calle)
+    assert r["rent_venta_usd_m2"] == 560                     # 800 x (1 - 30% de calle, Gonzalo 29/11/2026)
     assert r["rent_costo_total_usd_m2"] == 130               # 100 of land + 30 of development
-    assert r["rent_diferencia_usd_m2"] == 470 and r["rent_por"] == "m² de terreno"
+    assert r["rent_diferencia_usd_m2"] == 430 and r["rent_por"] == "m² de terreno"
 
 
 def test_pba_takes_the_localidad_before_the_portal_barrio(san_isidro):

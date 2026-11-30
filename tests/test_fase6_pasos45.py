@@ -26,13 +26,25 @@ class Toy:
 
 
 def test_ra_unification_premium():
-    """Art. 1.2.1.3: +10% of FOT per unified lot, at most +20%; Ra1 tower up to 41 m with 6 m side setbacks."""
+    """Art. 1.2.1.3: the first lot is the base, +10% of FOT per lot added, at most +20% (Gonzalo, 29/11/2026);
+    Ra1 tower up to 41 m with 6 m side setbacks."""
     alt = {"nombre": "torre", "fot": 2.2, "altura": 25, "laterales": 5,
            "unificacion": {"fot_por_lote": 0.1, "fot_max": 0.2, "altura": 41, "laterales": 6, "art": "1.2.1.3"}}
     assert Calculadora._unified(alt, 1) is None
-    two, three = Calculadora._unified(alt, 2), Calculadora._unified(alt, 3)
-    assert two["fot"] == 2.64 and two["altura"] == 41 and two["laterales"] == 6 and three["fot"] == 2.64
+    two, three, four = (Calculadora._unified(alt, n) for n in (2, 3, 4))
+    assert two["fot"] == 2.42 and two["altura"] == 41 and two["laterales"] == 6
+    assert three["fot"] == 2.64 and four["fot"] == 2.64
     assert "unificación de 2 lotes" in two["nombre"] and two["unificacion"] is None
+
+
+def test_surface_is_covered():
+    """Duda 2 (Gonzalo, 29/11/2026): a listing whose surface is the covered area takes the pin's parcel as the lot."""
+    from src.normalize import surface_is_covered
+    assert surface_is_covered({"superficie_cubierta_m2": 618, "titulo": "Casa", "descripcion": ""}, 618)
+    assert surface_is_covered({"titulo": "Casa", "descripcion": "Hermosa casa de 450 m2 cubiertos"}, 450)
+    assert not surface_is_covered({"superficie_cubierta_m2": 250, "titulo": "Casa", "descripcion": ""}, 618)
+    # the text also states it as the lot: it is the lot
+    assert not surface_is_covered({"superficie_cubierta_m2": 450, "titulo": "Casa", "descripcion": "Lote de 450 m2"}, 450)
 
 
 def test_parcelamiento_by_radio_manzana_and_street():

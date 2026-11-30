@@ -109,11 +109,14 @@ class _Parcels:
         """True if the parcel is confirmed and its zone replaces the pin's."""
         if not self.padron:
             return False
+        from .normalize import surface_is_covered
         from .padron import apply_parcel, georef_query
         pin_ok = r.get("flag_confianza") in ("exacta", "geocodificada") and not self.generic_pin(r)
         x = {"direccion": r.get("direccion"), "superficie_m2": r.get("superficie_m2"),
              "frente_aviso_m": r.get("frente_m") if r.get("frente_fuente") == "aviso" else None,
              "fondo_aviso_m": r.get("fondo_m"),
+             # the surface already corrected from the text is the lot's
+             "superficie_es_cubierta": not r.get("superficie_aviso_m2") and surface_is_covered(r, r.get("superficie_m2")),
              "lat": r.get("lat_usada") if pin_ok else None, "lon": r.get("lon_usada") if pin_ok else None}
         q = georef_query(r)
         m = self.padron.match(x, self.georef.get(q) if q else None)

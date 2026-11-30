@@ -252,6 +252,21 @@ def _built_numbers(text: str) -> list[float]:
     return [v for pat in _BUILT_NUM for m in pat.finditer(text) if (v := _big(m.group(1)))]
 
 
+def surface_is_covered(r: dict, surface: float | None) -> bool:
+    """The listing's surface is its covered area (the portal's covered m2, or "562 m2 cubiertos" in the text) and the
+    text doesn't also state it as the lot. Fase 6 (Gonzalo, 29/11/2026): then the pin's parcel is the lot."""
+    if not surface:
+        return False
+    text = clean_numbers((r.get("titulo") or "") + " || " + (r.get("descripcion") or ""))
+    stated = [v for pat in _LOT_STATED for m in pat.finditer(text) if (v := _big(m.group(1)))
+              and not _PART.search(text[m.end():m.end() + 30])]
+    if any(abs(v - surface) <= 0.1 * surface for v in stated):
+        return False
+    cov = r.get("superficie_cubierta_m2")
+    return bool(cov and cov == cov and abs(cov - surface) <= SAME * surface) or any(
+        abs(_big(m.group(1)) - surface) <= SAME * surface for m in _COVERED_NUM.finditer(text))
+
+
 def lot_from_text(r: dict, surface: float, portal_front: float | None, portal_depth: float | None) -> tuple:
     """(lot m2, source) when the listing's surface is the buildable m2 and the real lot can be read, or
     (None, 'construible') when it is clearly the buildable m2 but no lot is stated, or (None, '')."""

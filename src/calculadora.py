@@ -405,17 +405,18 @@ class Calculadora:
     # ---------------------------------------------------------------- main
     @staticmethod
     def _unified(alt: dict, lots: int) -> dict | None:
-        """The tower alternative with the Ra premium for unifying `lots` lots (Art. 1.2.1.3): +10% of the FOT per lot
-        involved, at most +20% in the Área Central, and the higher tower with wider side setbacks of the zone sheet."""
+        """The tower alternative with the Ra premium for unifying `lots` lots (Art. 1.2.1.3): the first lot is the base
+        and each one added gives +10% of the FOT (Gonzalo, 29/11/2026: 2 lots +10%, 3 lots +20%), at most +20% in the
+        Área Central, and the higher tower with wider side setbacks of the zone sheet."""
         u = alt.get("unificacion")
         if not u or lots < 2:
             return None
-        plus = min(u["fot_por_lote"] * lots, u["fot_max"])
+        plus = min(u["fot_por_lote"] * (lots - 1), u["fot_max"])
         return {**alt, "nombre": f"{alt['nombre']} con unificación de {lots} lotes", "fot": round(alt["fot"] * (1 + plus), 3),
                 "altura": u["altura"], "laterales": u["laterales"], "unificacion": None,
                 "flags": list(alt.get("flags") or []) + [
-                    f"premio por unificación +{plus:.0%} de FOT y densidad (leído como 10% por cada lote unificado; "
-                    "verificar con la O.T.)"],
+                    f"premio por unificación +{plus:.0%} de FOT y densidad (10% por cada lote que se suma al "
+                    "primero; verificar con la O.T.)"],
                 "art": f"{alt.get('art', '')}; {u['art']}"}
 
     def calc(self, idx: list[int], zone: str, s: float, localidad: str = "", lots: int = 1) -> dict | None:

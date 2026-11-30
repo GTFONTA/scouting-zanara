@@ -57,6 +57,9 @@ DEFAULTS = {
     "zona_hueco_m": 30,          # parcela en un hueco del plano vectorizado: zonas a <= esto de su borde (el radio de antes)
     "pin_desempate_m": 40,       # B con varias: la más cercana al pin a <= esto ...
     "pin_otras_m": 150,          # ... y todas las demás a más de esto
+    # el pin cae en una parcela de la calle del aviso pero con otra superficie (Gonzalo, 29/11/2026): se toma la
+    # única parcela de la calle, en las dos veredas, con la superficie del aviso (±5%) a <= esto del pin
+    "radio_misma_cuadra_m": 100,
 }
 
 
@@ -281,9 +284,31 @@ class Padron:
                 # a parcel much smaller than the listing is usually one of several parcels of the lot (or a PH unit),
                 # and one several times bigger a gated estate or an undivided block: only from -30% to +100%
                 if abs(err) > self.p["tolerancia_una_parcela"] and -0.30 <= err <= 1.0:
-                    return {"partida": p["pda"], "superficie": round(p["area"]), "error": round(err, 3)}
+                    return {"partida": p["pda"], "superficie": round(p["area"]), "error": round(err, 3), "idx": int(j)}
                 return None
         return None
+
+    def _same_block(self, r: dict, lead: dict, names: list[str], s: float, pin) -> dict | None:
+        """Plan Fase 6, duda 2 (Gonzalo, 29/11/2026): the pin falls in a parcel of the listing's street whose surface
+        doesn't match. If the listing's surface is its covered area, the pin's parcel is the lot. Otherwise the one
+        parcel (single parcels first, then groups) of that street, both sides, within radio_misma_cuadra_m of the
+        pin with the listing's surface (and front, if stated). None (revisar a mano) if there is none or several."""
+        if r.get("superficie_es_cubierta"):
+            p = self.parcels[lead["idx"]]
+            return {"idx": [lead["idx"]], "area": p["area"], "error": abs(p["area"] - s) / s, "g": p["g"],
+                    "via": f"la superficie del aviso ({s:.0f} m2) es la cubierta: se toma la parcela del pin "
+                           f"({p['area']:.0f} m2)", "superficie_cubierta": True}
+        cands = self.by_address(names, s, pin.buffer(self.p["radio_misma_cuadra_m"]))
+        front, depth = r.get("frente_aviso_m"), r.get("fondo_aviso_m")
+        if front:
+            cands = [c for c in cands if self.dims_ok(c, names, front, depth)]
+        pick = [c for c in cands if len(c["idx"]) == 1] or cands
+        if len(pick) != 1:
+            return None
+        c = pick[0]
+        c["via"] = (f"el pin cae en la partida {lead['partida']} ({lead['superficie']} m2), se toma la única parcela "
+                    f"de la misma calle con la superficie del aviso, a {c['g'].distance(pin):.0f} m del pin")
+        return c
 
     def match(self, r: dict, georef_pts: list[tuple[float, float]] | None = None, use_pin: bool = True) -> dict:
         """The parcel behind listing `r` (direccion, superficie_m2, frente_aviso_m, lat/lon). georef_pts: (lat, lon) of
@@ -345,10 +370,14 @@ class Padron:
         if pin_ok and names and not (a and a_on_street):
             out["superficie_distinta"] = self._size_lead(Point(_TO_M(r["lon"], r["lat"])), names, s)
         near_pin = bool(b) and bool(pin_ok) and b[0]["dist_pin"] <= self.p["pin_desempate_m"]
+        lead = out.get("superficie_distinta")
         if a and a_on_street:
             best, out["estado"] = a, "confirmada"
         elif near_pin and all(c["dist_pin"] > self.p["pin_otras_m"] for c in b[1:]):
             best, out["estado"] = b[0], "confirmada"          # the address and the pin agree on one lot
+        elif lead and (fix := self._same_block(r, lead, names, s, Point(_TO_M(r["lon"], r["lat"])))):
+            best, out["estado"] = fix, "confirmada"
+            out["confirmacion"], out["superficie_cubierta"] = fix["via"], bool(fix.get("superficie_cubierta"))
         elif len(b) == 1:
             # the address alone points to one lot, but on its own it's right ~4 times in 7 (validation 28/11/2026):
             # a lead to check by hand, never taken as the lot
@@ -476,6 +505,11 @@ def apply_parcel(r: dict, m: dict, fot, share_min: float) -> bool:
                                                  f"con {lead['superficie']} m2 ({lead['error']:+.0%} contra el aviso)")
             r.setdefault("alertas", []).append("posible_superficie_mal_cargada")
         return False
+    if m.get("confirmacion"):                      # duda 2 (Gonzalo, 29/11/2026): found by surface on the same block
+        r.setdefault("alertas", []).append(f"parcela_por_superficie_en_la_cuadra ({m['confirmacion']})")
+        if m.get("superficie_cubierta"):
+            r["superficie_aviso_m2"] = r.get("superficie_m2")
+            r["superficie_m2"], r["superficie_fuente"] = m["superficie_catastro"], "catastro (el aviso daba la cubierta)"
     zones = m.get("zonas_parcela") or []
     r["zonas_parcela"] = "; ".join(f"{z} {s:.0%}" for z, s in zones)
     r["partidas_catastro"] = " ".join(m["partidas"])

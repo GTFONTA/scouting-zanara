@@ -7,7 +7,7 @@ Each list is ordered by venta USD/m2 - incidencia USD/m2, both shown:
                  incidencia = price / m2 construibles (the parcel calculator when it is on)
   casas          agrupadas (a la calle or con acceso común), by right
                  venta      = small-lot USD/m2 of the localidad, until there is a value for new houses
-                 incidencia = price / m2 of land (con acceso común, minus the common part, productos.pct_calle)
+                 incidencia = price / m2 of land (con acceso común, minus the common part, productos.pct_acceso_comun)
   lotes          lots with their own front, or with an internal street (needs approval: flagged)
                  venta      = small-lot USD/m2 of the localidad (Fase 4 comparables)
                  incidencia = price / m2 of sellable land (with an internal street, minus productos.pct_calle)
@@ -60,10 +60,11 @@ def figures(r: dict, values: SaleValues, cfg: dict) -> dict[str, dict]:
     lot = _f(r.get("mediana_usd_m2_lote"))
     lot_note = f"venta: lote chico de {r.get('comparables') or 'la zona'}"
     share = 1 - p["pct_calle"]
+    share_common = 1 - p.get("pct_acceso_comun", p["pct_calle"])
     n_street, n_common = int(_f(r.get("agrupadas_calle")) or 0), int(_f(r.get("agrupadas_acceso_comun")) or 0)
     if max(n_street, n_common) >= p["unidades_min"]:
         common = n_street < p["unidades_min"]
-        land = s * (share if common else 1)
+        land = s * (share_common if common else 1)
         out["casas"] = {"venta": lot, "incidencia": price / land,
                         "nota": f"{max(n_street, n_common)} casas agrupadas "
                                 + ("con acceso común (sin la parte común)" if common else "a la calle")
