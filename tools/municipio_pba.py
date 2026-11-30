@@ -223,6 +223,18 @@ PARTIDOS = {
                     "notas": "Torre 3 + premios (3.5.1.3, 3.20): ancho y retiros laterales de 4 m, h 38,40 m"}),
         ],
     },
+    "vicente_lopez": {
+        "codigo": "110", "osm": 2752665,
+        # Fase 0, 26/11/2026 (sin Gonzalo; GUIA_NORMATIVA.md): UrbaSIG 12-2020 over the C.O.U. (Ord. 14.509/00 and
+        # modifications). R1 is single-family (7.2.1.2); R2 admits multifamiliar (7.2.2.2: density 170 caps it);
+        # I1 houses only (multifamiliar through U13, lots of 5.000-10.000 m2); C4 large-scale commerce
+        "multi": [("R1", "No"), ("R2", "Sí"), ("I1", "No"), ("C4", "Condicional")],
+        # no housing: military and state land (AA to JJ), parks and clubs (E1A, EQ, IDE, ES), coast (FC), reserves
+        # (RES: no subdivision until lifted), uso específico, offices (T4), built conjuntos and special plans (U5, U7,
+        # U9, U16, U26), Puente Saavedra, regularización
+        "sin_vivienda": ["AA", "BB", "CC", "DD", "FF", "GG", "HH", "II", "JJ", "E1A", "EQ", "ES", "FC", "IDE", "IE",
+                         "RES", "RU", "UE", "UPS", "HOSPITAL", "PALACIO", "ee", "T4", "U5", "U7", "U9", "U16", "U26"],
+    },
 }
 
 

@@ -1,0 +1,79 @@
+# Scouting Vicente López — se superpone a config.yaml (ver src/config.py). Datos de tools/municipio_pba.py.
+# Normativa: UrbaSIG de la Provincia (C.O.U. Ord. 14.509/00 y modificatorias; capa 12-2020).
+# Fase 0 del 26/11/2026, sin Gonzalo: las decisiones a validar están en GUIA_NORMATIVA.md (sección 5).
+# Todavía no está en la agenda de corridas (config.yaml, agenda:) ni se consultaron sus búsquedas en los portales.
+
+municipio:
+  nombre: Vicente López
+  motor: zonas
+  en_prueba: true
+
+criterio:                          # a validar (GUIA 5 #1): como San Isidro, porque Vicente López vende igual o más caro
+  m2_construibles_min: 1300
+  incidencia_max_usd: 400
+  incidencia_casi_max_usd: 500
+
+productos:
+  normativa_csv: municipios/vicente_lopez/normativa_zonas.csv
+  alias_zonas!: {}
+  m2_por_habitante: 30             # como Tigre y San Fernando: la densidad limita los m² (2 personas por dormitorio, C.O.U. 4.3.4.2)
+  comparables:
+    busquedas_mercadolibre:
+      - https://inmuebles.mercadolibre.com.ar/terrenos-lotes/venta/bsas-gba-norte/vicente-lopez/_TOTAL*AREA_150-400
+    busquedas_zonaprop: []
+  flags:
+    calles_via_rapida: []
+    articulos!:
+      galpon_no_conforme: "galpón en zona residencial: posible reconversión U14 (C.O.U. 7.11.14): FOT R1 1,0 / R2 1,2 / R3 1,5 y densidad 200 / 300 / 400"
+      pasivo_ambiental: "verificar antecedentes del predio (estudio de toxicidad del suelo, Ord. 11.636)"
+      gran_predio_3000: "predio grande: verificar cesiones Ley 8912 y Título 10 del C.O.U."
+      manzana_7400: "posible manzana completa: verificar Ley 8912"
+      ue_10000: "más de 5.000 m²: puede tratarse como Área de Desarrollo Concertado del HCD (C.O.U. 7.11.19)"
+      frentista_via_rapida: ""
+      lindero_zona_c_o_i: "lindero a zona comercial o industrial"
+      borde_de_zona: "posible predio en dos zonas: verificar plano (en Vicente López se aplicaron indicadores de la zona más densa a todo el lote)"
+      requiere_cloaca_para_max: "densidad máxima con cloaca; sin cloaca 150 hab/ha (C.O.U. 4.3.4.11)"
+      premio_ley_8912: "premios del C.O.U. 4.3.8 (ancho, retiros laterales, retiro de frente, menor FOS, espacio verde): hasta +70% de FOT y densidad"
+      ver_observacion_zona: "la zona tiene observaciones en UrbaSIG: ver normativa_zonas.csv"
+      dos_frentes: "esquina o doble frente: más frente a la calle que el informado"
+
+zonificacion:
+  zonas_geojson: municipios/vicente_lopez/zonas.geojson
+  barrios_geojson: municipios/vicente_lopez/localidades.geojson
+  calles_geojson: municipios/vicente_lopez/calles.geojson
+  fot_max: 2.65                    # C3 y T3L (2,5 residencial); T2 2,8 es para oficinas
+  superficie_min_prefiltro: 490.6  # = 1300 / 2,65
+
+portales:
+  zonaprop:
+    start_urls:                    # sin probar: las primeras consultas, solo cuando entre en la agenda
+      - https://www.zonaprop.com.ar/terrenos-venta-vicente-lopez-mas-400-m2.html
+      - https://www.zonaprop.com.ar/casas-venta-vicente-lopez-mas-400-m2.html
+      - https://www.zonaprop.com.ar/bodegas-galpones-venta-vicente-lopez-mas-400-m2.html
+      - https://www.zonaprop.com.ar/edificios-venta-vicente-lopez.html
+  mercadolibre:
+    max_detalles_por_corrida: 500
+    busquedas:
+      - url: https://inmuebles.mercadolibre.com.ar/terrenos-lotes/venta/bsas-gba-norte/vicente-lopez/_TOTAL*AREA_400-*
+        tipologia: terreno
+      - url: https://inmuebles.mercadolibre.com.ar/casas/venta/bsas-gba-norte/vicente-lopez/_TOTAL*AREA_400-*
+        tipologia: casa
+      - url: https://inmuebles.mercadolibre.com.ar/depositos-y-galpones/venta/bsas-gba-norte/vicente-lopez/_TOTAL*AREA_400-*
+        tipologia: galpon
+
+incremental:                       # como CABA, Tigre y San Fernando: primera descarga en tandas
+  activo: true
+
+sheet:
+  id: ""
+
+mail:
+  asunto: "Scouting Vicente López — {n} oportunidades nuevas ({fecha})"
+
+geocodificacion:
+  sufijo_direccion: ", Vicente López, Buenos Aires, Argentina"
+  alias_barrios!:
+    la lucila: La Lucila
+    olivos: Olivos
+    vicente lopez centro: Vicente López
+    villa martelli: Villa Martelli
