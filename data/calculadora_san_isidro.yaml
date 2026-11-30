@@ -57,17 +57,23 @@ general:
 zonas:
   Ra1:
     - {nombre: torre, fot: 2.2, fos: 0.6, altura: 25, pb_libre: true, retiro_frente: 3, laterales: 5, fondo: E0.30,
-       art: "Hoja Ra1 2.2, 2.5 a (Hm 25 m) y 2.9 (PB libre); Art. 1.2.1.4.2 B"}
+       art: "Hoja Ra1 2.2, 2.5 a (Hm 25 m) y 2.9 (PB libre); Art. 1.2.1.4.2 B",
+       unificacion: {fot_por_lote: 0.10, fot_max: 0.20, altura: 41, laterales: 6,
+                     art: "Art. 1.2.1.3 (unificación parcelaria para torre: +10% de FOT por lote, hasta +20% en A.C.; Hm 41 m) y Hoja Ra1 2.7"}}
     - {nombre: entre medianeras, fot: 2.2, fos: 0.6, altura: 12, pb_libre: true, retiro_frente: 3, laterales: 0, fondo: E0.30,
        art: "Hoja Ra1 2.2, 2.5 b (Hm 12 m) y 2.9 (PB libre); Art. 1.2.1.9 B"}
   Ra2:
     - {nombre: torre, fot: 2.2, fos: 0.6, altura: 20, retiro_frente: 3, laterales: 4, fondo: E0.30,
-       art: "Hoja Ra2 2.2 y 2.5 a (Hm 20 m); Art. 1.2.1.4.2 B"}
+       art: "Hoja Ra2 2.2 y 2.5 a (Hm 20 m); Art. 1.2.1.4.2 B",
+       unificacion: {fot_por_lote: 0.10, fot_max: 0.20, altura: 27.5, laterales: 5,
+                     art: "Art. 1.2.1.3 (unificación parcelaria para torre: +10% de FOT por lote, hasta +20% en A.C.; Hm 27,5 m) y Hoja Ra2 2.7"}}
     - {nombre: entre medianeras, fot: 2.0, fos: 0.6, altura: 12, retiro_frente: 3, laterales: 0, fondo: E0.30,
        art: "Hoja Ra2 2.2 y 2.5 b (Hm 12 m)"}
   Ra3:
     - {nombre: torre, fot: 2.2, fos: 0.6, altura: 20, retiro_frente: 3, laterales: 5, fondo: E0.30,
-       art: "Hoja Ra3 2.2 y 2.5 a (Hm 20 m); Art. 1.2.1.4.2 B"}
+       art: "Hoja Ra3 2.2 y 2.5 a (Hm 20 m); Art. 1.2.1.4.2 B",
+       unificacion: {fot_por_lote: 0.10, fot_max: 0.20, altura: 41, laterales: 6,
+                     art: "Art. 1.2.1.3 (unificación parcelaria para torre: +10% de FOT por lote, hasta +20% en A.C.; Hm 41 m) y Hoja Ra3 2.7"}}
     - {nombre: entre medianeras, fot: 2.0, fos: 0.6, altura: 12, retiro_frente: 3, laterales: 0, fondo: E0.30,
        art: "Hoja Ra3 2.2 y 2.5 b (Hm 12 m)"}
   Rma1:

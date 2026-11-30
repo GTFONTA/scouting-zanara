@@ -28,6 +28,8 @@ OPP_COLUMNS = [
     # traceability (after the columns Gonzalo reads)
     "novedad", "precio_anterior", "fecha_ultima_vista", "seccion", "portal", "titulo", "alertas", "id", "ids_duplicados",
 ]
+# Fase 6, pasos 4 y 5 (ranking.activo, englobamiento.activo); empty otherwise
+SHEET_FASE6 = ['superficie_distinta_catastro', 'ranking', 'rk_multifamiliar_puesto', 'rk_multifamiliar_indicador', 'rk_multifamiliar_venta', 'rk_multifamiliar_incidencia', 'rk_multifamiliar_condicional_puesto', 'rk_multifamiliar_condicional_indicador', 'rk_casas_puesto', 'rk_casas_indicador', 'rk_lotes_puesto', 'rk_lotes_indicador', 'rk_lotes_venta', 'rk_lotes_incidencia', 'englobamiento', 'englobamiento_m2', 'englobamiento_incidencia_usd_m2']
 OPP_COLUMNS_PRODUCTS = [
     "fecha_deteccion", "clasificacion", "incidencia",   # incidencia stays in column C: its colour rule is there
     "rentabilidad_usd_m2", "rentabilidad_pct", "rentabilidad_por", "costo_total_usd_m2", "venta_usd_m2", "venta_fuente",
@@ -40,7 +42,7 @@ OPP_COLUMNS_PRODUCTS = [
     "novedad", "precio_anterior", "fecha_ultima_vista", "seccion", "portal", "titulo", "alertas", "partidas_catastro",
     "id", "ids_duplicados",
     "ubicacion_catastral", "zonas_parcela",          # Fase 6 (parcela.activo); empty otherwise
-]
+] + SHEET_FASE6
 RUN_COLUMNS = ["fecha", "avisos_por_portal", "portales_con_falla", "avisos_distintos", "oportunidades", "casi",
                "oportunidades_nuevas", "casi_nuevas", "bajas_de_precio", "descartes_por_motivo", "errores"]
 RUN_COLUMNS_PRODUCTS = RUN_COLUMNS + ["oportunidades_multifamiliar", "oportunidades_loteo", "grandes_predios",
@@ -89,7 +91,8 @@ def _row_values(r: dict, today: str) -> dict:
         **{k: r.get(k) for k in ("via", "mejor_producto", "unidades_por_derecho", "unidades_con_aprobacion",
                                  "usd_por_unidad_derecho", "valor_lote_estimado", "ratio_compra_reventa",
                                  "unidades_loteo", "comparables", "frente_m", "frente_fuente", "zona_unidades",
-                                 "flags", "partidas_catastro", "ubicacion_catastral", "zonas_parcela")},
+                                 "flags", "partidas_catastro", "ubicacion_catastral", "zonas_parcela",
+                                 *SHEET_FASE6)},
         # expected profit per m2 (rentabilidad.activo, Gonzalo 23/11/2026)
         "rentabilidad_usd_m2": r.get("rent_diferencia_usd_m2"), "rentabilidad_pct": r.get("rent_margen_pct"),
         "rentabilidad_por": r.get("rent_por") or "", "costo_total_usd_m2": r.get("rent_costo_total_usd_m2"),
@@ -171,7 +174,7 @@ def update_sheet(rows: list[dict], health: list[dict], n_raw: int, cfg: dict, co
 
     changes = {"nuevas": [], "bajas_de_precio": []}
     for r in rows:
-        if r["resultado"] not in shown:
+        if r["resultado"] not in shown and not r.get("ranking"):     # ranking.activo: every listing of the lists
             continue
         ids = [r["id"]] + (r.get("ids_duplicados") or "").split()
         hit = next((index[i] for i in ids if i in index), None)

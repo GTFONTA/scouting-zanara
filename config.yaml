@@ -24,7 +24,8 @@ productos:
     APP2: [APP/2]
     EPR: [EPr]
     CR1: [CR1-A, CR1-B]
-  pct_calle: 0.25                  # superficie que se va en calle y cesiones en un loteo con calle interna
+  pct_calle: 0.30                  # superficie que se va en calle y cesiones en un loteo con calle interna (Gonzalo, 29/11/2026; antes 0,25)
+  pct_acceso_comun: 0.25           # ranking de casas agrupadas con acceso común: la parte común
   sup_min_loteo_calle: 5000        # por debajo, abrir calle no rinde
   sup_min_ue: 10000                # Urbanización Especial (Art. 1.2.1.1)
   sup_min_gran_predio: 3000        # Art. 1.2.1.19: se reporta siempre, sin filtro de precio
@@ -84,6 +85,23 @@ parcela:
   # columna "calculadora"; con true, sus m2 reemplazan al FOT de la zona en la vía multifamiliar.
   # Prendida desde la corrida del 30/11/2026 (Gonzalo, 29/11/2026), con los pulmones dibujados del Anexo VI.
   calculadora: true
+
+# Fase 6, paso 4: una lista por producto (multifamiliar, casas agrupadas, lotes) ordenada por venta - incidencia,
+# sin costos de obra ni margen (src/ranking.py). Entra todo lo que pasa el tamaño mínimo (criterio.m2_construibles_min,
+# productos.unidades_min) con la parcela confirmada; sin parcela confirmada va a "revisar a mano". En false, la regla
+# de antes (umbrales de incidencia y ratio de loteo).
+ranking:
+  activo: true                    # prendido desde la corrida del 30/11/2026 (Gonzalo, 29/11/2026)
+  primeros_en_mail: 10            # por producto; el resto, en la Sheet
+
+# Fase 6, paso 5: englobamiento (src/englobamiento.py). Pares de avisos en parcelas linderas, y para cada hit el
+# lindero sobre la misma calle (no en venta, de un solo dueño) que más m2 destraba. Solo informa: no cambia hits.
+englobamiento:
+  activo: true                    # prendido desde la corrida del 30/11/2026 (Gonzalo, 29/11/2026)
+  ganancia_min_m2: 100           # juntos tienen que dar al menos esto más que la suma por separado
+  ganancia_min_pct: 0.05         # y esta parte de la suma
+  cuota_min_zona: 0.8            # el lote unido tiene que caer en una sola zona en al menos esta parte
+  ph_archivo: data/ph_san_isidro.json   # parcelas con PH (tools/fase6_ph.py)
 
 zonificacion:
   zonas_geojson: data/zonas_san_isidro.geojson

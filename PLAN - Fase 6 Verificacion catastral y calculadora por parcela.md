@@ -155,6 +155,20 @@ Cada paso se valida con Gonzalo antes de pasar al siguiente.
 - **Reproceso del 23/11:** oportunidades 35 → 13, casi 20 → 10, grandes predios 15 → 12, a revisar 3 → 28. Ningún aviso que antes era descartado pasa a ser hit.
 - **Con el interruptor apagado** la corrida da exactamente lo mismo que antes: los golden tests solo cambian por las 4 columnas nuevas, que quedan vacías.
 
+**29/11/2026, pasos 4 y 5, apagados** (rama `fase6-pasos-4-5`; informe en `runs/fase6_pasos45/INFORME.md`):
+- Paso 4: `src/ranking.py` (`ranking.activo`, `--con-ranking`). Listas: multifamiliar, multifamiliar condicional, casas agrupadas y lotes, por venta − incidencia, sin costos. Dudas 1 a 3 con las propuestas de la sección 10, a validar.
+- Paso 5: `src/englobamiento.py` (`englobamiento.activo`, `--con-englobamiento`). Pares de avisos linderos y el mejor lindero de un solo dueño para cada hit; PH por ARBA, OpenStreetMap y avisos (`tools/fase6_ph.py`). Premio de Ra por unificación (Art. 1.2.1.3, Hm 41 / 27,50 m; lectura corregida el 29/11, ver abajo) en la calculadora.
+- Parcela mínima por radio o manzana de las hojas de zona (`data/parcelamiento_san_isidro.yaml`), con `parcela.calculadora`.
+- Capa de zonas: la región gris de Almirante Brown era APP1 en el plano y APP2 en la capa; corregida. Choques capa / rótulo del plano marcados como `zona_dudosa_en_plano` (`tools/fase6_recorte_plano.py`).
+
+**29/11/2026, decisiones de Gonzalo sobre los pasos 4 y 5 (prendidos desde la corrida del 30/11):**
+- Duda 1: el mínimo de tamaño como filtro, sin umbral de incidencia; los 10 primeros de cada lista en el mail.
+- Duda 2: si el pin cae en una parcela de la calle del aviso con otra superficie, se busca en esa calle, en las dos veredas (a ≤ 100 m del pin, `radio_misma_cuadra_m`), una parcela con la superficie del aviso ±5%; si hay una sola, se toma (alerta `parcela_por_superficie_en_la_cuadra`). Antes se revisa que la superficie del aviso no sea la cubierta: si lo es, el lote es la parcela del pin. Sin una sola candidata, "revisar a mano". En el 23/11: 31 parcelas más confirmadas (9 por cubierta).
+- Duda 3: sí, y en un loteo con calle interna se descuenta el 30% (`productos.pct_calle`, antes 25%; también para las unidades con aprobación). Las casas con acceso común siguen con 25% (`pct_acceso_comun`).
+- Multifamiliar condicional en lista aparte: aprobado.
+- Premio de Ra: el primer lote es la base; 2 lotes +10%, 3 lotes +20%.
+- Choques capa / rótulo del plano: revisar el armado de la capa vectorizada para eliminarlos.
+
 ## 9. Reglas del CLAUDE.md que cambian (cuando se apruebe)
 
 - "Cada vía se evalúa en la zona más favorable cerca del punto (30 m / 150 m)" → zona de la parcela catastral.

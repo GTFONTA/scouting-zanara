@@ -65,6 +65,20 @@ def _anexo_key(circ_secc: str, value) -> tuple[str, str, str]:
 
 
 @lru_cache(maxsize=4)
+def parcelamiento_rules(slug: str) -> dict:
+    """Zone -> its exceptions to the minimum lot (data/parcelamiento_<slug>.yaml), manzanas as block keys."""
+    p = ROOT / "data" / f"parcelamiento_{slug}.yaml"
+    if not p.exists():
+        return {}
+    out = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    for rules in out.values():
+        for ex in rules:
+            ex["radios"] = [str(x).lower() for x in ex.get("radios") or []]
+            ex["_keys"] = {_anexo_key(cs, v) for cs, vals in (ex.get("manzanas") or {}).items() for v in vals}
+    return out
+
+
+@lru_cache(maxsize=4)
 def anexo_pulmones(slug: str) -> dict:
     """Block key -> 'Índice N - ...' (pulmón drawn in the Anexo VI) or 'sin pulmón'."""
     p = ROOT / "data" / f"pulmones_anexo6_{slug}.yaml"
@@ -162,6 +176,7 @@ class Calculadora:
         self.radios = radio_layer(slug)
         self.anexo = anexo_pulmones(slug)
         self.sheets = anexo_layer(slug)
+        self.parc = parcelamiento_rules(slug)
 
     def radio(self, g, zone: str) -> str:
         """Radio of `zone` the lot lies in, read from the zoning map: the radio polygon of that zone that covers most
@@ -186,6 +201,42 @@ class Calculadora:
             return ""
         _, z, radio = max(hits)
         return z + (f" radio {radio}" if radio else "")
+
+    def parcelamiento(self, idx: list[int], zone: str) -> dict | None:
+        """The minimum lot the zone sheet fixes for this lot's radio or manzana, when it isn't the general one:
+        {'sup', 'ancho' (None: the general), 'ot', 'nota', 'avisos' (sectors that can't be placed)}. None: the general."""
+        rules = self.parc.get(zone)
+        if not rules or not idx:
+            return None
+        parcels = [self.padron.parcels[i] for i in idx]
+        g = unary_union([p["g"] for p in parcels])
+        radio = self.radio(g, zone)
+        keys = {_block_key(p["cca"]) for p in parcels}
+        found, warn = None, []
+        for ex in rules:
+            if ex["_keys"]:
+                hit = bool(keys & ex["_keys"])
+            elif ex["radios"]:
+                hit = radio in ex["radios"] if radio else False
+            else:
+                hit = True
+            if hit and ex.get("calles"):
+                hit = any(re.search(ex["calles"], n.lower()) for p in parcels for n in p["frentes"])
+            if not hit:
+                continue
+            what = (f"{ex['ancho']:g} m y {ex['sup']:g} m2" if ex.get("ancho") else f"{ex['sup']:g} m2") if ex.get("sup") else ""
+            if ex.get("parcial"):
+                warn.append(f"parcela mínima distinta en {zone}" + (f" radio {radio}" if radio else "") + f": {ex['parcial']}"
+                            + (f" ({what})" if what else "") + f"; verificar si el lote está ahí ({ex['art']})")
+                continue
+            if found is None:
+                where = "manzana del Anexo de la hoja" if ex["_keys"] else f"radio {radio}"
+                found = {"sup": ex.get("sup"), "ancho": ex.get("ancho"), "ot": bool(ex.get("ot")),
+                         "nota": (f"subdivisión a criterio de la O.T. en el {where}" if ex.get("ot") else
+                                  f"parcela mínima {what} en el {where}") + f" ({ex['art']})"}
+        if not found and not warn:
+            return None
+        return {**(found or {}), "avisos": warn}
 
     def levels(self, alt: dict) -> int:
         """Floors with dwellings: fixed by the zone sheet ('niveles_hoja'), or the height over altura_piso_m
@@ -352,12 +403,30 @@ class Calculadora:
         return area.area, notes
 
     # ---------------------------------------------------------------- main
-    def calc(self, idx: list[int], zone: str, s: float, localidad: str = "") -> dict | None:
+    @staticmethod
+    def _unified(alt: dict, lots: int) -> dict | None:
+        """The tower alternative with the Ra premium for unifying `lots` lots (Art. 1.2.1.3): the first lot is the base
+        and each one added gives +10% of the FOT (Gonzalo, 29/11/2026: 2 lots +10%, 3 lots +20%), at most +20% in the
+        Área Central, and the higher tower with wider side setbacks of the zone sheet."""
+        u = alt.get("unificacion")
+        if not u or lots < 2:
+            return None
+        plus = min(u["fot_por_lote"] * (lots - 1), u["fot_max"])
+        return {**alt, "nombre": f"{alt['nombre']} con unificación de {lots} lotes", "fot": round(alt["fot"] * (1 + plus), 3),
+                "altura": u["altura"], "laterales": u["laterales"], "unificacion": None,
+                "flags": list(alt.get("flags") or []) + [
+                    f"premio por unificación +{plus:.0%} de FOT y densidad (10% por cada lote que se suma al "
+                    "primero; verificar con la O.T.)"],
+                "art": f"{alt.get('art', '')}; {u['art']}"}
+
+    def calc(self, idx: list[int], zone: str, s: float, localidad: str = "", lots: int = 1) -> dict | None:
         """m2 of multifamiliar for the parcel(s) `idx` in `zone` (a row name of normativa_zonas.csv). None when the
-        zone has no rules. 'permitido' False: no alternative fits the lot (reasons in 'descartadas')."""
+        zone has no rules. 'permitido' False: no alternative fits the lot (reasons in 'descartadas'). `lots`: lots
+        being unified (englobamiento), for the premiums that ask for it (Ra, Art. 1.2.1.3)."""
         alts = (self.r.get("zonas") or {}).get(zone)
         if not alts or not idx:
             return None
+        alts = alts + [u for u in (self._unified(a, lots) for a in alts) if u]
         parcels = [self.padron.parcels[i] for i in idx]
         g = unary_union([p["g"] for p in parcels])
         fronts: dict[str, float] = {}
