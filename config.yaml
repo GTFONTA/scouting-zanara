@@ -266,6 +266,14 @@ sheet:
 mail:
   asunto: "Scouting San Isidro — {n} oportunidades nuevas ({fecha})"
 
+mapa:
+  # Mapa de oportunidades (src/mapa.py, Gonzalo 30/11/2026): al final de cada corrida, después del mail. Si falla no
+  # corta nada: queda anotado en resumen.txt. Con --reusar se genera en la carpeta de la corrida pero no se copia.
+  activo: true
+  municipios: [san_isidro]         # los que tienen padrón de parcelas y calculadora probados en el mapa
+  copiar_a: "G:/Mi unidad/01 - PROYECTOS CLAUDE/scouting-san-isidro/mapas"
+  copias_a_conservar: 8            # copias fechadas en copiar_a (~7 MB cada una); las más viejas se borran
+
 deduplicacion:
   tolerancia: 0.05          # superficie y precio dentro de ±5%
   distancia_max_m: 150      # ... y a menos de 150 m (o mismo barrio si uno es aproximada_barrio)

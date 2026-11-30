@@ -50,6 +50,7 @@ src/flags.py       # Fase 4: incentivos y trampas del C.O.U., cada uno con su ar
 src/dedupe.py      # deduplicación entre portales
 src/store.py       # Google Sheet
 src/notify.py      # mail
+src/mapa.py        # mapa de oportunidades (HTML con satélite, parcelas y avisos), al final de la corrida
 src/main.py        # orquesta todo
 config.yaml        # umbrales, URLs de búsqueda por portal, parámetros
 runs/<fecha>/      # crudo bajado + resultado.csv de cada corrida (excluido de git)
@@ -125,3 +126,10 @@ Cada hit (oportunidad, casi, gran predio) muestra en el mail y la Sheet: inciden
   - un portal con falla.
 - Tigre y San Fernando usan la descarga incremental (45 páginas por tanda) y abren hasta 500 fichas de Mercado Libre por tanda, como CABA.
 - `py -3 -m src.agenda --ver` dice qué haría y por qué. Las decisiones quedan en `runs/agenda.log`.
+
+## Mapa de oportunidades (Gonzalo, 30/11/2026)
+- `src/mapa.py` genera `runs/<corrida>/Mapa de oportunidades - <Municipio>.html`: un solo HTML estático (única excepción a "sin frontend", aprobada por Gonzalo), unos 7 MB, ~2 min. Necesita internet para el satélite (Esri World Imagery) y la librería del mapa (MapLibre por CDN).
+- Corre solo al final de la corrida semanal, después del mail (`main._opportunity_map`, bloque `mapa` de `config.yaml`: municipios con mapa, carpeta de Drive `copiar_a` donde deja una copia fechada, y cuántas conserva). Si falla no corta nada: queda anotado al final de `resumen.txt`. Con `--reusar` se genera en la carpeta de la corrida pero no se copia a Drive. A mano: `python tools/mapa_oportunidades.py [runs/<corrida>] [--copiar]`.
+- Avisos evaluados de la corrida: polígono de su parcela del padrón si tienen partida, si no un círculo en el pin. Color por el ranking elegido (venta − incidencia del ranking de la Fase 6, incidencia, m² construibles, puesto, USD por unidad, unidades, ratio de reventa, precio, superficie), por séptimos de los visibles. Tipo de desarrollo = las listas del ranking (multifamiliar, condicional, casas, lotes) + gran predio.
+- Capa que se prende y apaga: m² construibles de todas las parcelas del padrón (calculadora por parcela donde el multifamiliar entra; si no, superficie × FOT de la zona; prorrateado por zona; zonas sin vivienda en gris). Cortes fijos de color, uno en `criterio.m2_construibles_min`.
+- Calce parcela–satélite verificado a ojo el 30/11/2026 en Boulogne y Martínez: 1–3 m. Por ahora solo San Isidro (los otros municipios necesitan su padrón; CABA, otra fuente).

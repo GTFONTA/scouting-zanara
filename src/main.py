@@ -435,6 +435,28 @@ def run(args) -> None:
     if not args.sin_mail:
         from .notify import send_report
         send_report(rows, health, changes, n_raw, cfg)
+    _opportunity_map(run_dir, cfg, copy=not args.reusar)
+
+
+def _opportunity_map(run_dir: Path, cfg: dict, copy: bool) -> None:
+    """Mapa de oportunidades (src/mapa.py, config `mapa`), after the mail so it never delays or blocks it. A failure
+    is only noted in resumen.txt: the run already did its job."""
+    from . import mapa
+    if not mapa.enabled(cfg):
+        return
+    try:
+        out = mapa.build(run_dir, cfg)
+        note = f"mapa de oportunidades: {out.name}"
+        if copy:
+            dest = mapa.copy_out(out, run_dir, cfg)
+            if dest:
+                note += f" (copia en {dest})"
+                print(f"mapa: copia en {dest}")
+    except Exception as e:                                # noqa: BLE001 - never fails the run
+        note = f"mapa de oportunidades: no se pudo generar ({type(e).__name__}: {e})"
+        print(note)
+    with open(run_dir / "resumen.txt", "a", encoding="utf-8") as fh:
+        fh.write(f"\n{note}\n")
 
 
 def _keep_awake() -> None:
