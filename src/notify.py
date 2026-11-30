@@ -259,6 +259,7 @@ LOT_COLUMNS = [
     ("Valor lote chico USD", _lot_value),
     ("Precio USD", lambda r: _n(r["precio_usd"])),
     ("Superficie m²", lambda r: _n(r["superficie_m2"])),
+    ("m² constr.", lambda r: _n(r.get("m2_construibles")) or "-"),
     ("Frente", _front),
     ("Zona", lambda r: html.escape(r.get("zona_unidades") or "")),
     ("Ubicación", _place),
@@ -269,6 +270,7 @@ BIG_COLUMNS = [
     ("Superficie m²", lambda r: f"<b>{_n(r['superficie_m2'])}</b>"),
     ("Precio USD", lambda r: _n(r["precio_usd"])),
     ("USD/m² terreno", lambda r: _n(r["precio_usd"] / r["superficie_m2"])),
+    ("m² constr.", lambda r: _n(r.get("m2_construibles")) or "-"),
     ("Unidades por derecho", _units),
     ("Urbanización Especial", lambda r: _n(r.get("ue_unidades")) or "-"),
     ("Zona", lambda r: html.escape(r.get("zona_unidades") or "")),
@@ -283,6 +285,7 @@ NEAR_COLUMNS = [
     ("Unidades por derecho", _units),
     ("Precio USD", lambda r: _n(r["precio_usd"])),
     ("Superficie m²", lambda r: _n(r["superficie_m2"])),
+    ("m² constr.", lambda r: _n(r.get("m2_construibles")) or "-"),
     ("Zona", lambda r: html.escape((r.get("zona_fot_usado") if (r.get("via") or "").startswith("multifamiliar")
                                     else r.get("zona_unidades")) or "")),
     ("Ubicación", _place),
