@@ -1,0 +1,18 @@
+# Ca1C del plano de zonificación: el corredor Ca1 dentro del Área Central. El plano general 2022 no dibuja dónde termina
+# cada tramo; los planos de áreas centrales del B.O. Extra 1173 (Cap. III, págs. 254-257) sí. Cada tramo va de una calle
+# a otra sobre el corredor; fuera de los tramos el corredor es Ca1. Leído el 30/11/2026.
+#   corredor: calle del corredor (nombre en data/calles_san_isidro.geojson)
+#   desde / hasta: calles que cortan el corredor en los extremos del tramo
+#   ancho_m: hasta esta distancia del eje, lo que ya era Ca1 o Ca1C (la calle, los lotes frentistas y las franjas hasta las vías)
+#   ancho_otras_m: lo mismo para los pedazos Cma1 que salieron del reparto de una región en conflicto (no comerse los bloques Cma)
+ancho_m: 120
+ancho_otras_m: 70
+tramos:
+  - {radio: "6", corredor: "Avenida Santa Fe", desde: "Aristóbulo del Valle", hasta: "Juan José Paso",
+     plano: "Área Central Martínez (pág. 254)"}
+  - {radio: "7", corredor: "Avenida Santa Fe", desde: "Dardo Rocha", hasta: "Jujuy",
+     plano: "Área Central Acassuso (pág. 255)"}
+  - {radio: "8", corredor: "Avenida Centenario", desde: "Primera Junta", hasta: "Avenida Bernabé Márquez",
+     plano: "Área Central San Isidro (pág. 256)"}
+  - {radio: "9", corredor: "Avenida Centenario", desde: "Presidente Roca", hasta: "Sarandí",
+     plano: "Área Central Beccar (pág. 257)"}

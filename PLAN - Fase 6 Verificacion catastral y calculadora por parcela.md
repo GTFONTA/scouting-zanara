@@ -169,6 +169,14 @@ Cada paso se valida con Gonzalo antes de pasar al siguiente.
 - Premio de Ra: el primer lote es la base; 2 lotes +10%, 3 lotes +20%.
 - Choques capa / rótulo del plano: revisar el armado de la capa vectorizada para eliminarlos.
 
+**29/11/2026, noche: capa de zonas con los planos de sectores** (`tools/fase6_sectores.py`):
+- Causa de los choques: 12 regiones del plano general con varios rótulos y sin línea entre ellos (zonas del mismo color: Rm1 / Rmb2 / Rm3, Ec / EH / EPR), 1.219 ha. La Fase 0 les daba a todas el rótulo de FOT más alto; franjas angostas como Rm1 radio 22 sobre Paraná se perdían y su rótulo pesaba en la región vecina. El pie del plano dice que es referencial y remite a los planos de sectores 1 a 12.
+- Los planos de sectores del Boletín Extra 1173 (2019, escala 1:17.000) sí dibujan esos límites con líneas finas negras. Se georreferencian contra el plano 2022 (error ~1 m), se toman sus líneas y solo dentro de las regiones en conflicto se parte cada región; cada pedazo toma el rótulo 2022 que tiene adentro. El resto de la capa no cambia. APP queda como la corrección del 29/11 (APP1 15,1 ha, APP2 4,7 ha).
+- Resultado: cambia la zona del 6,3% de las parcelas del padrón (Rm1 → Rm3 o Rmb2 sobre todo). Las 24 parcelas confirmadas con zona dudosa del 23/11 quedan bien (verificadas a ojo sobre los planos de sectores; 6 difieren de la capa de radios, que reparte por cercanía y ahí se equivoca). En el 23/11: Sargento Cabral 2100 y Beruti 2182 pasan a Rmb2 (salen del multifamiliar condicional), Verduga 1700 pierde el Rma1, alertas de zona dudosa 24 → 9.
+- Capa de radios rehecha con el mismo método (30/11, `--radios`): cambia el radio del 3% de las parcelas, todos casos verificados (ID radio 7 → Rm3 radio 5 / Rm1 radio 12c, Ec radio 11 → Rb1 radio 1, Rma1 radio 4 → Rm1 radio 12b). Zona dudosa en el 23/11: 0 de 553 parcelas confirmadas.
+- Ca1 / Ca1C (30/11): los planos de áreas centrales (págs. 254-257) no se georreferencian bien (escala y estilo distintos), así que se leyeron a mano: Ca1C radio 6 = Santa Fe entre Aristóbulo del Valle y Paso; radio 7 = Santa Fe entre Dardo Rocha y Jujuy; radio 8 = Centenario entre Primera Junta y Márquez; radio 9 = Centenario entre Roca y Sarandí (`data/ca1c_san_isidro.yaml`). Fuera de esos tramos el corredor es Ca1. Ca1 y Ca1C tienen la misma hoja; el radio decide la torre (Ord. 7405: sin torre en los radios 1, 2, 6 y 7).
+- Pasada a la rama del lunes (fase6-san-isidro) el 30/11 a pedido de Gonzalo. Reproceso del 23/11 contra la capa anterior: Camino del Buen Ayre → revisar a mano, Sebastián Elcano 1700 → gran predio, Verduga 1700 → descartado; multifamiliar condicional 10 → 8 (Sargento Cabral 2100 y Beruti 2182 son Rmb2); zona dudosa 24 → 2.
+
 ## 9. Reglas del CLAUDE.md que cambian (cuando se apruebe)
 
 - "Cada vía se evalúa en la zona más favorable cerca del punto (30 m / 150 m)" → zona de la parcela catastral.
