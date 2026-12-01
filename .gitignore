@@ -26,3 +26,7 @@ data/incremental_*.json.gz
 
 # Fase 6: padrón de parcelas de ARBA (se regenera con tools/fase6_padron.py)
 data/padron/
+
+# Mapa de CABA: datos abiertos de la Ciudad (130 MB, se bajan de data.buenosaires.gob.ar) y parcelas preparadas
+data/fuentes/caba/
+data/padron_caba/
