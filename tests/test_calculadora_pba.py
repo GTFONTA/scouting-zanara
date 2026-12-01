@@ -1,11 +1,11 @@
-"""Calculadora por parcela de Tigre (src/calculadora_tigre.py): art. 54 y Ord. 4448 art. 12 k sobre lotes de juguete."""
+"""Calculadora por parcela de la Provincia (src/calculadora_pba.py), Tigre: art. 54 y Ord. 4448 art. 12 k sobre lotes de juguete."""
 
 import math
 
 import pytest
 from shapely.geometry import LineString, box
 
-from src.calculadora_tigre import CalculadoraTigre
+from src.calculadora_pba import CalculadoraPBA
 from src.config import load_config
 
 
@@ -26,9 +26,9 @@ class _Heights:
                 "aviso": "", "en_poligono": True, "fas": None}
 
 
-def _calc(parcels, streets, pb=None, kinds=None, gradient=None):
-    cfg = load_config("tigre")
-    c = CalculadoraTigre(_Padron(parcels, streets), cfg)
+def _calc(parcels, streets, pb=None, kinds=None, gradient=None, municipio="tigre"):
+    cfg = load_config(municipio)
+    c = CalculadoraPBA(_Padron(parcels, streets), cfg)
     c.heights = _Heights(pb)
     c.kinds = kinds or {}
     c.gradient = gradient or {}
@@ -116,3 +116,73 @@ def test_altura_de_planilla_r2():
     res = c.calc([0], "R2c", 1000)
     assert res["niveles"] == 3
     assert res["tope"] in ("envolvente", "FOT")
+
+
+# ---------------------------------------------------------------- San Fernando (Código 3603/91, art. 3.20)
+
+def _sf(parcels, streets, kinds=None):
+    return _calc(parcels, streets, kinds=kinds, municipio="san_fernando")
+
+
+def test_sf_premio_ancho_por_tramos():
+    """3.20.1.1: 2% por metro de 10 a 20 m y 1% después, hasta 25%."""
+    c = _sf([_lot(15, 40)], {"Calle A": STREET_A})
+    assert c._a(15, None, "R2", {}, 1) == (pytest.approx(0.10), 0.0)
+    assert c._a(25, None, "R2", {}, 1)[0] == pytest.approx(0.25)
+    assert c._a(20, 40, "R2", {}, 1) == (pytest.approx(0.20), pytest.approx(0.10))   # esquina: lado mayor 40 m
+
+
+def test_sf_lateral_escala():
+    """3.20.1.2: 3% con 4 m, 3% más por metro, 15% con 8 m."""
+    c = _sf([_lot(15, 40)], {"Calle A": STREET_A})
+    assert [round(c._b(x), 2) for x in (3, 4, 5, 8, 9)] == [0, 0.03, 0.06, 0.15, 0.15]
+
+
+def test_sf_r2_sin_laterales_y_con_altura():
+    """R2, 20 x 40: 4 niveles (11,20 m), frente 1 m, fondo (40 - 20) / 2 = 10 m. Sin separación lateral (decisión 2):
+    a 20% + c 15% (5 m de retiro extra) = 35%, planta 20 x 24 = 480 m2 x 4 = 1.920 m2 (tope envolvente)."""
+    c = _sf([_lot(20, 40)], {"Calle A": STREET_A})
+    res = c.calc([0], "R2", 800)
+    assert res["niveles"] == 4
+    assert "b laterales" not in res["alternativa"]
+    assert res["premio_art54"] == pytest.approx(0.35)
+    assert res["m2"] == 1920 and res["tope"] == "envolvente"
+
+
+def test_sf_torre_r1():
+    """R1, 30 x 50: la torre (31,80 m, 10 niveles de vivienda, laterales >= 4 m) rinde más que entre medianeras."""
+    c = _sf([_lot(30, 50)], {"Calle A": STREET_A}, kinds={"Calle A": {"residential"}})
+    res = c.calc([0], "R1", 1500)
+    assert res["alternativa"].startswith("torre de 31.8 m")
+    assert res["niveles"] == 10
+    assert "b laterales" in res["alternativa"]
+
+
+def test_sf_c3_avellaneda():
+    """C3 frentista a Av. Avellaneda: FOT 1,8 (3.5.3.3)."""
+    av = LineString([(-100, 0), (200, 0)])
+    lot = _lot(20, 40, fronts={"Avenida Avellaneda": 20})
+    c = _sf([lot], {"Avenida Avellaneda": av})
+    res = c.calc([0], "C3", 800)
+    assert res["fot_zona"] == 1.8
+
+
+def test_sf_corredor_frentista():
+    """3.21: el lote frentista a la calle del corredor C2 (cuyo polígono cubre la calle) va entero a C2."""
+    lot = _lot(20, 60)
+    c = _sf([lot], {"Calle A": STREET_A})
+    c.padron.zones = [(box(-100, -10, 200, 35), "C2"), (box(-100, 35, 200, 200), "R3")]
+    assert c.corridor_zone([0], ["C2", "R3"]) == ("C2", "Calle A")
+    c.padron.zones = [(box(-100, 40, 200, 200), "C2"), (box(-100, -10, 200, 40), "R3")]   # el corredor no da a la calle
+    assert c.corridor_zone([0], ["C2", "R3"]) is None
+
+
+def test_esquina_sin_premio_lateral_del_lado_de_la_calle():
+    """En una esquina, el lado sobre la calle no es eje divisorio: no da premio por separación lateral."""
+    street_b = LineString([(-10, -100), (-10, 200)])
+    lot = _lot(30, 30, x0=0, fronts={"Calle A": 30, "Calle B": 30})
+    c = _calc([lot], {"Calle A": STREET_A, "Calle B": street_b})
+    res = c.calc([0], "R4", 900)
+    assert res["esquina"]
+    assert "/0 m" in res["alternativa"] or "laterales 0/" in res["alternativa"] or "b laterales" not in res["alternativa"]
+    assert res["premio_art54"] <= 0.25 + 0.15 + 0.15 + 0.10 + 1e-9

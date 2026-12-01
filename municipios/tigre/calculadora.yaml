@@ -1,4 +1,4 @@
-# Calculadora por parcela de Tigre (Fase 6, src/calculadora_tigre.py). Decisiones de Gonzalo del 30/11/2026:
+# Calculadora por parcela de Tigre (Fase 6, src/calculadora_pba.py). Decisiones de Gonzalo del 30/11/2026:
 #   - premio del art. 54 del Código (Ord. 1894/96) calculado lote por lote:
 #       a) por el ancho del lote;
 #       b), c) y d) la combinación que da más m2, con la altura de la parcela y una planta tipo de al menos 190 m2

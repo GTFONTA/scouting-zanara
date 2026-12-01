@@ -1,0 +1,99 @@
+# Calculadora por parcela de San Fernando (Fase 6, src/calculadora_pba.py, la misma que Tigre con otras reglas).
+# Código de Edificación y Zonificación Ord. 3603/91 (texto en fuentes/texto/codigo_3603_91.txt). Gonzalo aprobó el
+# 30/11/2026 las 6 propuestas de PLAN_FASE6_SAN_FERNANDO.md:
+#   1. premios del art. 3.20 lote por lote (a por ancho, con el extra del lado mayor en esquina; b, c y d optimizados
+#      con planta tipo de 190 m2; e no), con el inciso d leído por puntos de FOS;
+#   2. separación lateral (inciso b) solo en torres de C1 y R1 y en zonas que ya piden laterales;
+#   3. alturas del Código por zona (C2A como C2);
+#   4. lote frentista a un corredor (C1, C2, C2A, C3): el corredor en todo el lote (parcela.corredor_frentista);
+#   5. englobamiento normal;
+#   6. padrón de ARBA (partido 096).
+
+general:
+  altura_piso_m: 2.8
+  planta_min_m2: 190
+  lateral_sin_retiro_m: 11
+
+articulos: "Código 3603/91 arts. 3.5, 3.6, 3.7 y 3.20"
+
+art_54:
+  nombre: "art. 3.20"
+  todas_las_zonas: true           # 3.20 art. 1º: los valores máximos de FOT y densidad del Código
+  tope: 0.70
+  a_tramos:                       # 3.20.1.1: 2% por metro en los primeros 10 m sobre 10 m, después 1%
+    - {desde: 10, por_m: 0.02}
+    - {desde: 20, por_m: 0.01}
+  a_max: 0.25
+  a_esquina_lado_mayor:           # 3.20.1.1, lotes en esquina: 1% por metro sobre la longitud mínima, hasta 10%
+    por_m: 0.01
+    max: 0.10
+    longitud_min:
+      "^(C3|C3A|R3.*|RR.*)$": 25
+      "^(C1|C2|C2A|C2B|C4Ue|R1|R1U0|R2|R2 AU1|R4)$": 30
+  b_min_m: 4                      # 3.20.1.2: 3% con 4 m y 3% por metro más, hasta 15% por eje
+  b_base: 0.03
+  b_por_m: 0.03
+  b_max_por_lado: 0.15
+  b_opciones_m: [4, 5, 6, 7, 8]
+  b_solo_con_laterales: true      # decisión 2: solo torres y zonas que ya piden laterales
+  c_por_m: 0.03                   # 3.20.1.3: frente y/o fondo (el fondo da lo mismo que el frente en la envolvente)
+  c_max: 0.15
+  c_opciones_m: [0, 1, 2, 3, 4, 5]
+  d_modo: puntos                  # 3.20.1.4, decisión 1: de FOS 60% a 50% = +10%
+  d_max: 0.10
+  d_opciones: [0, 0.025, 0.05, 0.075, 0.10]
+
+# Altura del multifamiliar por zona (decisión 3). C2B (9,50 m) y DRC (21 m) salen de normativa_zonas.csv.
+alturas_planilla:
+  "^C1$": {altura_m: 15.6, fuente: "3.5.1.4, entre medianeras"}
+  "^(C2|C2A)$": {altura_m: 14.4, fuente: "3.5.2.5 (C2A como C2)"}
+  "^(C3|C3A)$": {altura_m: 10.2, fuente: "3.5.3.4"}
+  "^(R1|R1U0)$": {altura_m: 14.4, fuente: "3.5.4.6, entre medianeras"}
+  "^(R2|R2 AU1)$": {altura_m: 11.2, fuente: "3.5.5.5"}
+  "^C4Ue$": {altura_m: 9, pb_libre: true, fuente: "3.15.6 y 3.15.7: multifamiliar con planta baja libre para cocheras"}
+  "^RR$": {altura_m: 30, fuente: "3.5.8.13, multifamiliar"}
+  "^RR: RUM": {altura_m: 18, fuente: "Ord. 5951/95, sector RUM"}
+
+# Torre como alternativa a la construcción entre medianeras (3.6 y 3.7): laterales de 4 m, frente H/4 - D/2 (D: ancho
+# de la calle, estimado por la clase de OSM), sin vivienda en planta baja (C1 por el régimen de R1, 3.5.1.9)
+torres_alternativa:
+  "^C1$": {altura_m: 38.4, lateral_min_m: 4, frente_min_m: 2, frente_h_div: 4, pb_sin_vivienda: true,
+           fuente: "3.6.1.4", flag: "torre en C1: verificar el retiro de frente con el ancho real de la calle y, en esquina, los retiros de 3.6.1.8"}
+  "^(R1|R1U0)$": {altura_m: 31.8, lateral_min_m: 4, frente_min_m: 3, frente_h_div: 4, pb_sin_vivienda: true,
+                  fuente: "3.7.1.4", flag: "torre en R1: verificar el retiro de frente con el ancho real de la calle y, en esquina, los retiros de 3.7.1.5"}
+
+ancho_calle_por_clase:            # metros entre líneas municipales, para el retiro de las torres y el de C1
+  motorway: 40
+  primary: 30
+  secondary: 25
+  tertiary: 20
+  residential: 15
+  unclassified: 15
+  living_street: 12
+  otra: 15
+
+# Retiros por zona (normativa_zonas.csv no los trae para San Fernando). Fondo (L - 20) / 2, al menos 5 m y sin tope.
+retiros:
+  "^C1$": {frente: 0, frente_eje_m: 7, fondo_base: 20, fondo_min: 5, sin_tope_fondo: true}   # 3.5.1.7
+  "^(C2|C2A)$": {frente: 0, fondo_base: 20, fondo_min: 5, sin_tope_fondo: true}             # 3.5.2.6
+  "^(C3|C3A)$": {frente: 3, fondo_base: 20, fondo_min: 5, sin_tope_fondo: true}             # 3.5.3.5
+  "^(R1|R1U0|R2|R2 AU1)$": {frente: 1, fondo_base: 20, fondo_min: 5, sin_tope_fondo: true}  # 3.5.4.7, 3.5.5.6
+  "^C4Ue$": {frente: 3.5, fondo_base: 20, fondo_min: 6, sin_tope_fondo: true}               # 3.15.3, 3.15.4
+  "^RR$": {frente: 6, fondo_base: 20, fondo_min: 5, sin_tope_fondo: true}                   # 3.5.8.11
+  ".*": {frente: 0, fondo_base: 20, fondo_min: 5, sin_tope_fondo: true}
+
+esquina:
+  angulo_min: 45
+  sin_fondo_fondo_menor_m: 20     # 3.5.1.7 b: en esquina con el lado mayor < 20 m vale solo el FOS
+
+excepciones_calle:                # 3.5.3.3 y 3.5.3.5; calle "." = cualquier calle
+  - {zona: "^C4Ue$", calle: ".", fot: 2.0, nota: "multifamiliar: FOT 2 (3.15.2), limitado por los 9 m con planta baja libre"}
+  - {zona: "^(C3|C3A)$", calle: "avellaneda", fot: 1.8, frente: 0, nota: "frentista a Av. Avellaneda: FOT 1,8 y sin retiro de frente (3.5.3.3)"}
+  - {zona: "^(C3|C3A)$", calle: "arnoldi|sobremonte", frente: 0, nota: "frentista a Arnoldi o Sobremonte: sin retiro de frente (3.5.3.5)"}
+
+frente_por_calle:                 # 3.3, trama viaria (solo los que no son de planta baja)
+  - {zonas: "^(C1|C2|C2A|R2|R2 AU1)$", calle: "alvear", m: 2}
+  - {zonas: "^(C1|R1|R1U0|R2|R2 AU1)$", calle: "ayacucho", m: 2}
+  - {zonas: "^(C2|C2A|R2|R2 AU1)$", calle: "libertador", m: 1.5}
+  - {zonas: "^(C2|C2A|R2|R2 AU1)$", calle: "per[oó]n", m: 1.5}
+  - {zonas: "^(C2|C2A)$", calle: "yrigoyen|irigoyen", eje_m: 9}

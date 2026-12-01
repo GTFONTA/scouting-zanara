@@ -80,9 +80,9 @@ class _Parcels:
         self.generic, self.georef = set(), {}
         self.calculadora = None
         if self.padron:
-            if self.c.get("calculadora_tipo") == "tigre":     # Tigre: art. 54 y Ord. 4448 (src/calculadora_tigre.py)
-                from .calculadora_tigre import CalculadoraTigre
-                self.calculadora = CalculadoraTigre(self.padron, cfg)
+            if self.c.get("calculadora_tipo") in ("pba", "tigre"):   # Tigre y San Fernando (src/calculadora_pba.py)
+                from .calculadora_pba import CalculadoraPBA
+                self.calculadora = CalculadoraPBA(self.padron, cfg)
             else:
                 from .calculadora import Calculadora
                 self.calculadora = Calculadora(self.padron, self.c["padron"])
@@ -136,6 +136,20 @@ class _Parcels:
         evaluate.py uses it only with parcela.calculadora; its summary goes to the row either way."""
         if not self.calculadora or r.get("ubicacion_catastral") != "confirmada" or not r.get("_idx"):
             return
+        if r.get("cuotas_zona") and hasattr(self.calculadora, "corridor_zone"):
+            # San Fernando 3.21: a lot that fronts the street of a commercial corridor is all in the corridor
+            shares = [x.partition(":")[0] for x in r["cuotas_zona"].split(",") if x]
+            try:
+                hit = self.calculadora.corridor_zone(r["_idx"], shares)
+            except Exception as e:                         # noqa: BLE001 - prorated as before
+                self.minor.append(f"corredor {r['id']}: {type(e).__name__}: {e}")
+                hit = None
+            if hit:
+                z, street = hit
+                r.setdefault("alertas", []).append(
+                    f"corredor_frentista (lote frentista a {street}: {z} en todo el lote en vez del prorrateo "
+                    f"{r['cuotas_zona']}; delimitación por frente, Código 3.21)")
+                r.update(cuotas_zona="", zona=z, zonas_candidatas=z, zona_fot_usado=z)
         out = {}
         for z in (r.get("zonas_candidatas") or "").split(","):
             for row in normativa.get(z, []):

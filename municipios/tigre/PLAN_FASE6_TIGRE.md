@@ -118,7 +118,7 @@ Cada paso queda apagado detrás de su interruptor hasta que lo valides, con una 
 
 ## 5. Cómo quedó implementado
 
-- `src/calculadora_tigre.py`, con las reglas en `municipios/tigre/calculadora.yaml` y los retiros, FOT, FOS y densidad de `normativa_zonas.csv`.
+- `src/calculadora_pba.py` (desde el 30/11 común con San Fernando), con las reglas en `municipios/tigre/calculadora.yaml` y los retiros, FOT, FOS y densidad de `normativa_zonas.csv`.
 - **Art. 54:** se prueban todas las combinaciones (laterales de 0, el obligatorio, 4 o 5 m de cada lado; retiro de frente extra de 0 a 5 m; huella de 0 a 10% menor que el FOS) y queda la de más m²:
   m² = mín(FOT × (1 + P) × sup., planta × niveles, densidad × (1 + P) × 30 m²/hab × sup.), con planta ≥ 190 m².
   - El premio solo corre en las zonas cuya planilla trae premios (flag `premio_ley_8912`); el resto calcula la envolvente sin premio.
@@ -149,3 +149,12 @@ Salida en `runs/tigre/comparacion_fase6.txt`; las dos corridas, en `runs/tigre/2
   - Prorrateo: 17.
   - 12 k b: 7.
 - **Englobamiento:** 51 linderos y 8 pares de avisos, todos con el prefijo "CASI".
+
+## 7. Corrección del 30/11/2026: esquinas
+
+- **El error:** en una esquina, el lado que da a la calle no es eje divisorio. La calculadora igual le daba premio por separación lateral (inciso b), y algunas esquinas sumaban +30% con un solo lindero.
+- **La corrección:** ahora ese lado queda en 0.
+- **Efecto sobre la corrida del 29/11:**
+  - 36 esquinas pierden entre 5 y 10% de m².
+  - Las oportunidades pasan de 463 a 461: Federico Lacroze 700 y Federico Lacroze y Fernando Fader quedan por debajo de 1.300 m².
+- Salida en `runs/tigre/2026-11-29_0400_fase6_esquina/`.

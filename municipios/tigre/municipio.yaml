@@ -129,7 +129,7 @@ parcela:
   padron: tigre                    # data/padron/tigre_*.json.gz (tools/fase6_padron.py --partido 057 --slug tigre)
   departamento_georef: Tigre
   calculadora: true
-  calculadora_tipo: tigre          # src/calculadora_tigre.py
+  calculadora_tipo: pba            # src/calculadora_pba.py
   calculadora_reglas: municipios/tigre/calculadora.yaml
 englobamiento:
   activo: true
