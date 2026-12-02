@@ -46,8 +46,10 @@ def _f(v):
     return None if x != x else x
 
 
-def latest_run() -> Path | None:
-    runs = sorted(p for p in (ROOT / "runs").iterdir()
+def latest_run(slug: str = "san_isidro") -> Path | None:
+    """Newest run with resultado.csv: runs/ for San Isidro, runs/<slug>/ for the other municipios."""
+    base = ROOT / "runs" if slug == "san_isidro" else ROOT / "runs" / slug
+    runs = sorted(p for p in base.iterdir()
                   if p.is_dir() and re.fullmatch(r"\d{4}-\d{2}-\d{2}_\d{4}", p.name) and (p / "resultado.csv").exists())
     return runs[-1] if runs else None
 
@@ -176,6 +178,8 @@ def listing(r: dict) -> dict:
         "ubic": g("ubicacion_catastral"), "partidas": g("partidas_catastro"), "conf": g("flag_confianza"),
         "gran": g("gran_predio") == "True", "mf": g("multifamiliar_estado"), "pubs": n("cantidad_publicaciones"),
         "fecha": g("fecha_publicacion"), "lat": n("lat_usada"), "lon": n("lon_usada"),
+        "r_dif": n("rent_diferencia_usd_m2"), "r_mar": n("rent_margen_pct"), "r_venta": n("rent_venta_usd_m2"),
+        "r_costo": n("rent_costo_total_usd_m2"), "r_por": g("rent_por"),
     }
     rk = {}
     for prod in RK:
@@ -192,10 +196,14 @@ def build(run: Path, cfg: dict) -> Path:
     z, c = cfg["zonificacion"], cfg["parcela"]
     t0 = time.time()
 
-    from .calculadora import Calculadora
     from .padron import Padron
     padron = Padron(c["padron"], path(z["calles_geojson"]), ROOT, path(z["zonas_geojson"]), c.get("parametros"))
-    calc = Calculadora(padron, c["padron"])
+    if c.get("calculadora_tipo") in ("pba", "tigre"):      # Tigre y San Fernando, as in main.py
+        from .calculadora_pba import CalculadoraPBA
+        calc = CalculadoraPBA(padron, cfg)
+    else:
+        from .calculadora import Calculadora
+        calc = Calculadora(padron, c["padron"])
     normativa = load_normativa(cfg)
     print(f"padrón: {len(padron.parcels)} parcelas ({time.time() - t0:.0f} s)")
 
@@ -377,7 +385,7 @@ const parcelFC = {type:"FeatureCollection", features: P.map((p, i) => ({type:"Fe
 // ---------- metrics and products
 const PRODUCTS = [
   ["todos", "Todos los evaluados"], ["multifamiliar", "Multifamiliar"],
-  ["multifamiliar_condicional", "Multifamiliar condicional (Rm1, Cm1…)"], ["casas", "Casas agrupadas"],
+  ["multifamiliar_condicional", "Multifamiliar condicional"], ["casas", "Casas agrupadas"],
   ["lotes", "Lotes (loteo)"], ["gran_predio", "Gran predio (≥ 3.000 m²)"]];
 const inProduct = (a, p) => p === "todos" ? true : p === "gran_predio" ? !!a.gran : !!(a.rk && a.rk[p]);
 const rkOf = (a, p) => a.rk ? (p in a.rk ? a.rk[p] : null) : null;
@@ -386,6 +394,9 @@ const METRICS = [
   {id:"vi", name:"Venta − incidencia (USD/m²)", better:"high", unit:"USD/m²",
    get:(a,p) => { const r = RK_PRODUCTS.includes(p) ? rkOf(a,p) : bestRk(a); return r ? r.indicador : null; },
    note:"Indicador del ranking de la Fase 6 (venta del producto en la localidad − incidencia). Solo avisos que entran en alguna lista del ranking; con «Todos», el mejor producto de cada aviso."},
+  {id:"r_dif", name:"Venta − costo total (USD/m²)", better:"high", unit:"USD/m²", get:a => a.r_dif ?? null,
+   note:"Rentabilidad esperada de la Fase 5: venta del producto en la localidad − (incidencia + obra). Solo oportunidades, casi y grandes predios."},
+  {id:"r_mar", name:"Margen sobre costo (%)", better:"high", unit:"%", get:a => a.r_mar ?? null, note:"(Venta − costo total) ÷ costo total."},
   {id:"inc", name:"Incidencia (USD/m² vendible)", better:"low", unit:"USD/m²",
    get:(a,p) => { const r = RK_PRODUCTS.includes(p) ? rkOf(a,p) : null; return r ? r.incidencia : a.inc ?? null; },
    note:"Precio ÷ m² construibles (fracción vendible 1,0). Con un tipo de desarrollo elegido, la incidencia de ese producto en el ranking (casas y lotes: sobre m² de terreno vendible)."},
@@ -406,8 +417,10 @@ const BLUE = ["#b7d3f6","#86b6ef","#5598e7","#2a78d6","#1c5cab","#104281","#0a2a
 const ORANGE = ["#fde3d3","#f9bf9c","#f39566","#eb6834","#c94f1f","#9a3a14","#6b270b"];
 const NODATA = "#a3a39e";
 
-for (const m of METRICS) $("metric").add(new Option(m.name, m.id));
-for (const [v, t] of PRODUCTS) $("product").add(new Option(t, v));
+// only the metrics with data in this run (Tigre and San Fernando have no Fase 6 ranking yet): the first one is the default
+const hasData = m => DATA.avisos.some(a => ["todos", ...RK_PRODUCTS].some(p => m.get(a, p) != null));
+for (const m of METRICS.filter(hasData)) $("metric").add(new Option(m.name, m.id));
+for (const [v, t] of PRODUCTS) if (DATA.avisos.some(a => inProduct(a, v))) $("product").add(new Option(t, v));
 for (const [v, t] of RESULTS) $("results").insertAdjacentHTML("beforeend",
   `<label><input type="checkbox" value="${v}" checked> ${t}</label>`);
 
@@ -415,6 +428,7 @@ for (const [v, t] of RESULTS) $("results").insertAdjacentHTML("beforeend",
 const HAD_HASH = /^#\d/.test(location.hash);     // a shared link keeps its view; otherwise fit the listings
 const map = new maplibregl.Map({
   container: "map", maxZoom: 21, hash: true,
+  ...(HAD_HASH ? {} : {bounds: bounds(), fitBoundsOptions: {padding: {top:40, bottom:40, left:340, right:40}}}),
   style: {version: 8, sources: {
       sat: {type:"raster", tileSize:256, maxzoom:19, attribution:"Imagen © Esri, Maxar, Earthstar Geographics",
             tiles:["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"]},
@@ -493,7 +507,7 @@ function refresh() {
   map.getSource("pines").setData({type:"FeatureCollection", features:pins});
   // legend
   $("leg").innerHTML = BLUE.map(c => `<span style="background:${c}"></span>`).join("");
-  const fv = v => m.unit === "USD" ? usd(v) : m.unit === "×" ? fmt(v, 2) : fmt(v, m.id === "u" || m.id === "puesto" ? 0 : 0) + (m.unit === "#" || m.unit === "u." ? "" : " " + m.unit);
+  const fv = v => m.unit === "USD" ? usd(v) : m.unit === "×" ? fmt(v, 2) : m.unit === "%" ? fmt(v) + " %" : fmt(v, m.id === "u" || m.id === "puesto" ? 0 : 0) + (m.unit === "#" || m.unit === "u." ? "" : " " + m.unit);
   if (sorted.length) {
     const worst = m.better === "high" ? sorted[0] : sorted[sorted.length-1], best = m.better === "high" ? sorted[sorted.length-1] : sorted[0];
     $("leg-a").textContent = "peor " + fv(worst); $("leg-b").textContent = "mejor " + fv(best);
@@ -575,6 +589,7 @@ function openListing(k, lngLat) {
       ${row("Unidades", a.u != null ? fmt(a.u) + " por derecho" + (a.u_ap != null ? " / " + fmt(a.u_ap) + " con aprobación" : "") : null)}
       ${row("USD por unidad", a.usd_u != null ? usd(a.usd_u) : null)}
       ${row("Ratio reventa", a.ratio != null ? fmt(a.ratio, 2) : null)}
+      ${row("Rentabilidad", a.r_dif != null ? `venta ${fmt(a.r_venta)} − costo ${fmt(a.r_costo)} = <b>${fmt(a.r_dif)}</b> USD/${esc(a.r_por || "m²")} (margen ${fmt(a.r_mar)} %)` : null)}
       ${row("Multifamiliar", esc(a.mf))}
       ${row("Parcela", a.ubic ? esc(a.ubic) + (a.partidas ? " · partida " + esc(a.partidas) : "") : null)}
       ${row("Descarte", esc(a.motivo))}
