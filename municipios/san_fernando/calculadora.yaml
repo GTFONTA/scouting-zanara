@@ -42,6 +42,7 @@ art_54:
   d_modo: puntos                  # 3.20.1.4, decisión 1: de FOS 60% a 50% = +10%
   d_max: 0.10
   d_opciones: [0, 0.025, 0.05, 0.075, 0.10]
+  fos_fijo: true                  # Gonzalo, 02/12/2026: el 3.20 art. 1º sube solo FOT y densidad; el FOS es el máximo de la zona (3.5.1.2)
 
 # Altura del multifamiliar por zona (decisión 3). C2B (9,50 m) y DRC (21 m) salen de normativa_zonas.csv.
 alturas_planilla:

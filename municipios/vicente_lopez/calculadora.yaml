@@ -1,0 +1,103 @@
+# Calculadora por parcela de Vicente López (Fase 6, src/calculadora_pba.py, la misma de Tigre y San Fernando).
+# C.O.U. Ord. 14.509/00 (texto en fuentes/texto/). Gonzalo aprobó el 01/12/2026 las 9 propuestas de
+# PLAN_FASE6_VICENTE_LOPEZ.md:
+#   1. premios del 4.3.8 lote por lote: a por el ancho (10% + 3%/m sobre 10 m, hasta 25%), b, c y d optimizados con
+#      planta tipo de 190 m2, d proporcional, e no; tope 70%, con la densidad en el mismo %;
+#   2. inciso b solo donde hay retiro lateral (torres de T1 y T2, T1 entre medianeras con lote de más de 15 m, C3);
+#   3. pisos del Código por zona (la planta baja libre cuenta como piso);
+#   4. torres de T1, T1L y T2 como alternativa;
+#   5. patio de manzana real (4.4.2) con la manzana del padrón;
+#   6. zonas por acera: la franja en todo el lote (parcela.corredor_frentista) y su altura hasta 35 m de fondo;
+#   7. retiros de frente por zona y calle, C5 sobre Ugarte sin premios;
+#   8. englobamiento normal; 9. padrón de ARBA (partido 110).
+
+general:
+  altura_piso_m: 2.8
+  planta_min_m2: 190
+  lateral_sin_retiro_m: 15
+
+articulos: "C.O.U. Ord. 14.509/00: 4.3.8 (premios), 4.4.2 (patio de manzana), 4.4.7 a 4.4.11, 5.3.1 y Sección 7"
+
+# Solo las zonas cuyo Código se leyó. Rm1 a Rm3 (Ord. 24.138/06 sin leer), las U, I1 U13 (FOT por fórmula), R4 y C4
+# (premios no revisados) siguen con la fila de la planilla.
+zonas_calculadora: "^(R2|R3|C1A|C1B|C2|C3|C5|T1|T1L|T2|T3L|R[123] U14)$"
+
+art_54:
+  nombre: "4.3.8"
+  todas_las_zonas: true           # 4.3.8.1: sobre el FOT y la densidad de cada zona
+  tope: 0.70                      # 35% si AySA niega la factibilidad (4.3.4.12 d): señal factibilidad_cloacal_4312
+  a_base: 0.10                    # 4.3.8.1 a: más de 10 m, 10%...
+  a_tramos:                       # ...y 3% por metro sobre 10 m...
+    - {desde: 10, por_m: 0.03}
+  a_max: 0.25                     # ...hasta 25% (esquina: el lado menor)
+  b_tabla:                        # 4.3.8.1 b, por eje lateral, en toda la extensión del edificio
+    - [4.1, 0.10]                 # "más de 4,00 m"
+    - [4.5, 0.11]
+    - [5.0, 0.12]
+    - [5.5, 0.13]
+    - [6.0, 0.14]
+    - [6.5, 0.15]
+  b_opciones_m: [4.1, 4.5, 5, 5.5, 6, 6.5]
+  b_solo_con_laterales: true      # decisión 2
+  c_por_m: 0.03                   # 4.3.8.1 c: retiro voluntario de frente
+  c_max: 0.15
+  c_opciones_m: [0, 1, 2, 3, 4, 5]
+  d_max: 0.10                     # 4.3.8.1 d: proporcional (FOS 0,6 -> 0,54 = 10%)
+  d_opciones: [0, 0.025, 0.05, 0.075, 0.10]
+  fos_fijo: true                  # 4.3.2: el FOS no pasa el máximo de la zona "aún en los casos de" premios
+  irregular:                      # 4.3.8.2 (Gonzalo, 02/12/2026): L, T o irregular con frente a una calle
+    desde: 0.85                   # si frente x fondo cubre menos de este % del lote, a, b y c valen solo sobre frente x fondo
+    articulo: "4.3.8.2"
+    flag: "parcela irregular: premios a, b y c calculados sobre frente x fondo (C.O.U. 4.3.8.2); verificar forma y frente"
+
+# Pisos máximos con la planta baja (4.4.11.4 y Sección 7). PB+n = n + 1 pisos.
+alturas_planilla:
+  "^(R2|R3|C1A|C1B|T1|T1L|R[123] U14)$": {pb: 2, fuente: "10,50 m, 3 pisos (7.2.2.6, 7.2.3.6, 7.3.1.6, 7.4.1.6 a, 7.11.14)"}
+  "^C2$": {pb: 3, fuente: "12,50 m, 4 pisos (7.3.2.6)"}
+  "^C5$": {pb: 4, fuente: "19,50 m, 5 pisos (7.3.5.6)"}
+  "^C3$": {pb: 6, fuente: "22,50 m, 7 pisos (7.3.3.6)"}
+  "^T2$": {pb: 6, fuente: "entre medianeras 22,50 m, 7 pisos (7.4.2.6 a)"}
+  "^T3L$": {pb: 7, fuente: "25,50 m, 8 pisos (7.4.3.6)"}
+
+# Torres (decisión 4): laterales de 4 m que crecen 0,10 m por metro sobre 30 m (4.4.9.4); el premio b solo por lo que
+# pase de ese mínimo (4.4.9.3)
+torres_alternativa:
+  "^(T1|T1L)$": {altura_m: 45, pisos: 15, lateral_min_m: 4, lateral_crece: {desde_m: 30, por_m: 0.10},
+                 b_solo_exceso: true, fuente: "7.4.1.6 b y 7.4.1.9 b",
+                 flag: "torre en T1: 45 m y 15 pisos sin basamento, laterales de 5,50 m; verificar el semitorre (8 m) si hay medianera"}
+  "^T2$": {altura_m: 45, pisos: 15, pb_sin_vivienda: true, lateral_min_m: 4, lateral_crece: {desde_m: 30, por_m: 0.10},
+           b_solo_exceso: true, fuente: "7.4.2.7 b: planta baja libre y 15 pisos",
+           flag: "torre en T2: planta baja libre y 14 pisos de vivienda (o basamento de 7,50 m y 13 pisos), laterales de 5,50 m"}
+
+# Retiros por zona (Sección 7). Fondo: patio de manzana (4.4.2) y al menos 4 m; esquina sin fondo (4.4.8.2).
+retiros:
+  "^(T1|T1L)$": {frente: 3, frente_esquina: 2, lateral_uno_m: 3, lateral_desde_ancho_m: 15, fondo_min: 4, patio_manzana: true}   # 7.4.1.7, 7.4.1.9 a
+  "^(R2|R3|R[123] U14)$": {frente: 2, frente_esquina: 0, fondo_min: 4, patio_manzana: true}     # 7.2.2.7, 7.2.3.7
+  "^C3$": {frente: 0, fondo_min: 4, lateral_voluntario_min_m: 6, patio_manzana: true}           # 7.3.3.9: 6 m si se hacen
+  ".*": {frente: 0, fondo_min: 4, patio_manzana: true}                                          # C1, C2, C5, T2, T3L
+
+patio_manzana:                    # 4.4.2.3 y 4.4.2.4
+  base_m: 22.5
+  por_m: 0.25
+  lado_min_m: 50
+  rectangulo_min: 0.93            # manzana / rectángulo mínimo que la contiene (deja lugar a las ochavas)
+
+esquina:
+  angulo_min: 45
+
+acera:                            # 5.3.1.1 b: la altura de la zona por acera llega a 35 m de fondo
+  profundidad_m: 35
+
+excepciones_calle:                # calle: regex sobre los nombres de las calles frentistas
+  - {zona: "^(C1A|C1B)$", calle: "mitre|laprida", fot: 1.8, densidad: 400, pb: 3,
+     nota: "frentista a Av. Mitre o Laprida: FOT 1,8, 400 hab/ha y 4 pisos (7.3.1.4 a 7.3.1.6)",
+     flag: "C1 sobre Laprida: vale entre Maipú y Mitre y entre French y Constituyentes; verificar el tramo"}
+  - {zona: "^C5$", calle: "ugarte", sin_premios: true, pb: 3,
+     nota: "C5 sobre Ugarte: sin premios (Ord. 18.733/03); plano límite de 19,50 m adelante y 13,50 m atrás, promedio 4 pisos",
+     flag: "C5 sobre Ugarte: vale entre Sarmiento y Pacheco; verificar el tramo y el plano límite (Ord. 18.875/03)"}
+
+frente_por_calle:                 # 4.4.7.7 y Sección 7: retiros obligatorios en calles de zonas sin retiro
+  - {zonas: "^T3L$", calle: "libertador", m: 4.5}
+  - {zonas: "^(C1A|C1B|C2|C3|C5|T2)$", calle: "libertador|pelliza|paran[aá]|roca|ugarte|malaver|laprida|yrigoyen|irigoyen|san mart[ií]n", m: 3}
+  - {zonas: "^C3$", calle: "mitre", m: 3}
+  - {zonas: "^C5$", calle: "v[eé]lez sarsfield", m: 3}

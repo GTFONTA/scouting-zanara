@@ -18,6 +18,7 @@ import math
 from . import alturas, entorno
 from .calculadora import summary as calc_summary
 from .comparables import PARTIDO
+from .flags import INDUSTRIAL
 
 NO_HOUSING = "Sin vivienda como producto"
 PRODUCTS = ("lotes_frente_propio", "lotes_calle_interna", "agrupadas_calle", "agrupadas_acceso_comun",
@@ -123,6 +124,33 @@ def houses_cap(steps: str, s: float) -> int | None:
     return cap
 
 
+def special_houses(spec: str, density: float, s: float, front: float | None, p: dict) -> int | None:
+    """Houses in a row on one existing lot (casas_especiales, Vicente López C.O.U. 4.3.4.14 and 4.3.7.1): `base` on
+    the first `base_m2` m2 and the density x (1 + premio) / people per unit on the rest, up to `max`; None if the lot
+    is under frente_min x fondo_min (an unknown front only needs the surface: never lose a hit)."""
+    k = {a: float(b) for a, _, b in (x.partition("=") for x in spec.split(";")) if b}
+    if s < k["frente_min"] * k["fondo_min"] or (front and (front < k["frente_min"] or s / front < k["fondo_min"])):
+        return None
+    extra = _floor((s - k["base_m2"]) * density * (1 + k.get("premio", 0)) / 10000 / p["personas_por_unidad"])
+    return int(min(k["max"], k["base"] + max(0, extra)))
+
+
+def u13_row(x: dict, s: float, p: dict) -> dict | None:
+    """Row of the U13 urbanization (Vicente López, C.O.U. 7.11.13) for this lot: FOT and density by formula on the net
+    lot (gross minus the cesión), or None outside the size range (productos.formula_u13)."""
+    k = p.get("formula_u13")
+    if not k or not k["sup_min"] <= s <= k["sup_max"]:
+        return None
+
+    def val(a, b, cap):
+        return min(cap, a + max(0.0, s - k["base"]) * b / 10000)
+    net = 1 - val(*k["cesion_pct"]) / 100
+    fot, dens = val(*k["fot"]) * net, val(*k["densidad"]) * net
+    return {**x, "fot": f"{fot:.3f}", "densidad_neta": f"{dens:.0f}",
+            "notas": f"{x.get('notas', '')} | este lote: FOT {fot:.2f} y {dens:.0f} hab/ha sobre el bruto "
+                     f"(cesión {100 * (1 - net):.1f}%)"}
+
+
 def density_boost(zone: dict, s: float, front: float | None, p: dict) -> float:
     """Premios raise the density in the same % as the FOT where the code says so (San Fernando, Código 3.20.4:
     productos.premio_ley_8912.densidad): fot_max / fot when the premios are feasible on this lot, else 1."""
@@ -153,6 +181,10 @@ def units(zone: dict, s: float, front: float | None, p: dict) -> dict:
         elif unit_area and unit_width:
             out["agrupadas_calle"] = _floor(s / unit_area) if front is None else \
                 min(_floor(s / unit_area), _floor(front / unit_width))
+        special = zone.get("casas_especiales") or ""
+        n = special_houses(special, _f(zone["densidad_neta"]) or 0, s, front, p) if special else None
+        if n and n > (out["agrupadas_calle"] or 0):      # Vicente López: vivienda multifamiliar especial (R2)
+            out["agrupadas_calle"], out["m2_por_casa"] = n, s / n
         if unit_area:            # Tigre, Código art. 71: a condominium of houses needs 400 m2 per house with water and
             common = _f(zone.get("m2_unidad_acceso_comun")) or \
                 max(unit_area, p.get("m2_min_agrupadas_acceso_comun") or 0)  # sewers (Gonzalo, 24/11/2026)
@@ -373,6 +405,11 @@ def _evaluate_products(r: dict, cfg: dict, normativa: dict, medians: dict) -> di
         cap = heights.cap(x["zona"], r.get("localidad"), lat, lon) if heights else None
         return bool(cap and cap["en_poligono"] and not cap["sin_multifamiliar"] and cap["pb"] >= 3)
     rows = [x for x in rows if in_sector(x)]
+    # Vicente López (Gonzalo, 30/11/2026): the U14 rows only for sheds, the U13 row by its formula and size range
+    shed = r.get("tipologia") == "galpon" or \
+        (r.get("tipologia") != "casa" and bool(INDUSTRIAL.search(r.get("titulo") or "")))
+    rows = [x for x in rows if shed or "solo_galpon" not in x["flags"]]
+    rows = [y for y in (u13_row(x, s, p) if "formula_u13" in x["flags"] else x for x in rows) if y]
     # Fase 6: the minimum lot the zone sheet fixes for the parcel's radio or manzana (calculadora.parcelamiento), with
     # parcela.calculadora; in the "1 per minimum lot" zones (Art. 1.2.1.14 inc. 3) it also sets the grouped houses
     parc = (r.get("_parc") or {}) if (cfg.get("parcela") or {}).get("calculadora") else {}
@@ -436,7 +473,15 @@ def _evaluate_products(r: dict, cfg: dict, normativa: dict, medians: dict) -> di
     # vía multifamiliar: highest FOT among the nearby zones that allow it (Condicional: at most a near miss)
     multi = [(x, u) for x, u in evals if mf(x) == "Sí" and fm(x)] or \
             [(x, u) for x, u in evals if mf(x) == "Condicional" and fm(x)]
-    zm, um = max(multi, key=lambda t: fm(t[0])) if multi else (None, None)
+    per_person = p.get("m2_por_habitante")
+
+    def usable(x: dict) -> float:
+        """FOT that the density leaves (productos.m2_por_habitante), to pick the zone: a higher FOT whose density can't
+        fill it loses against a lower one that can (Vicente López, 30/11/2026: a shed in R2 is worth more as U14)."""
+        f = fm(x)
+        dens = (_f(x["densidad_neta_potencial"]) or _f(x["densidad_neta"]) or 0) * density_boost(x, s, front, p)
+        return min(f, dens * per_person / 10000) if per_person and dens and not use_calc else f
+    zm, um = max(multi, key=lambda t: (usable(t[0]), fm(t[0]))) if multi else (None, None)
     shares = zone_shares(r)
     dz = p.get("dos_zonas") or {}
     if shares and dz.get("esquina_elige") and r.get("_esquina"):
@@ -564,7 +609,8 @@ def _evaluate_products(r: dict, cfg: dict, normativa: dict, medians: dict) -> di
     unit_area = None
     if zl:           # land per unit of the product: a house of the agrupadas, or a lot of the subdivision
         by_house = (ul["agrupadas_calle"] or 0) >= (ul["lotes_frente_propio"] or 0)
-        unit_area = (_f(zl["m2_terreno_por_unidad"]) if by_house else None) or _f(zl["subdiv_sup_min"])
+        unit_area = ((ul.get("m2_por_casa") or _f(zl["m2_terreno_por_unidad"])) if by_house else None) or \
+            _f(zl["subdiv_sup_min"])
     # small lot of the same localidad; with too few of them, of the whole partido
     where = r.get("localidad") if medians.get(r.get("localidad") or "") else PARTIDO
     comp = medians.get(where)
@@ -587,6 +633,8 @@ def _evaluate_products(r: dict, cfg: dict, normativa: dict, medians: dict) -> di
         else:
             why_lot = "pocas_unidades" if _lots_approval(ul) < p["unidades_min"] else "usd_por_unidad_alto"
 
+    if p.get("factibilidad_cloacal_uf") and (out["multifamiliar_unidades"] or 0) > p["factibilidad_cloacal_uf"]:
+        extra.append("factibilidad_cloacal_4312")          # Vicente López, C.O.U. 4.3.4.12-13 (Gonzalo, 30/11/2026)
     if out.get("agrupadas_acceso_comun") and p.get("m2_min_agrupadas_acceso_comun"):
         extra.append("agrupadas_art_71")
     if p.get("senales_loteo") and out.get("lotes_calle_interna"):     # Tigre, Gonzalo 24/11/2026 (10.7 #5)

@@ -167,6 +167,13 @@ def test_sf_c3_avellaneda():
     assert res["fot_zona"] == 1.8
 
 
+def test_sf_fos_no_sube_con_los_premios():
+    """3.20 art. 1º: los premios suben el FOT y la densidad; la huella queda en el 60% de la zona (3.5.1.2)."""
+    for w, depth, zone in ((20, 25, "C1"), (20, 25, "C2"), (25, 30, "C2"), (25, 30, "C4Ue"), (25, 30, "R2")):
+        res = _sf([_lot(w, depth)], {"Calle A": STREET_A}).calc([0], zone, w * depth)
+        assert res["permitido"] and res["huella_m2"] <= 0.6 * w * depth + 1
+
+
 def test_sf_corredor_frentista():
     """3.21: el lote frentista a la calle del corredor C2 (cuyo polígono cubre la calle) va entero a C2."""
     lot = _lot(20, 60)
@@ -186,3 +193,122 @@ def test_esquina_sin_premio_lateral_del_lado_de_la_calle():
     assert res["esquina"]
     assert "/0 m" in res["alternativa"] or "laterales 0/" in res["alternativa"] or "b laterales" not in res["alternativa"]
     assert res["premio_art54"] <= 0.25 + 0.15 + 0.15 + 0.10 + 1e-9
+
+
+# ---------------------------------------------------------------- Vicente López (C.O.U. Ord. 14.509/00, 4.3.8)
+
+def _vl(parcels, streets, kinds=None):
+    return _calc(parcels, streets, kinds=kinds, municipio="vicente_lopez")
+
+
+def test_vl_premio_ancho_con_base():
+    """4.3.8.1 a: más de 10 m, 10% y 3% más por metro sobre 10 m, hasta 25% (llega con 15 m)."""
+    c = _vl([_lot(15, 40)], {"Calle A": STREET_A})
+    assert c._a(10, None, "R2", {}, 1)[0] == 0
+    assert c._a(12, None, "R2", {}, 1)[0] == pytest.approx(0.16)
+    assert c._a(15, None, "R2", {}, 1)[0] == pytest.approx(0.25)
+    assert c._a(30, None, "R2", {}, 1)[0] == pytest.approx(0.25)
+
+
+def test_vl_tabla_lateral_y_torre_solo_por_el_exceso():
+    """4.3.8.1 b: más de 4 m 10% ... 6,50 m 15%; en torre solo cuenta lo que pasa del retiro mínimo (4.4.9.3)."""
+    c = _vl([_lot(15, 40)], {"Calle A": STREET_A})
+    assert [c._b(x) for x in (4, 4.1, 5, 6.5, 8)] == [0, 0.10, 0.12, 0.15, 0.15]
+    assert c._b(5.5, 5.5) == 0 and c._b(6, 5.5) == 0.14
+
+
+def test_vl_r2_densidad_sin_laterales():
+    """R2, 15 x 40, 3 pisos: sin separación lateral (decisión 2), a 25% + c 15% + d 10% = 50%; la densidad corta:
+    170 x 1,5 hab/ha x 600 m2 x 30 m2/hab = 459 m2."""
+    c = _vl([_lot(15, 40)], {"Calle A": STREET_A})
+    res = c.calc([0], "R2", 600)
+    assert res["niveles"] == 3
+    assert "b laterales" not in res["alternativa"]
+    assert res["premio_art54"] == pytest.approx(0.50)
+    assert res["m2"] == 459 and res["tope"] == "densidad"
+
+
+def test_vl_torre_t1():
+    """T1, 30 x 50: la torre de 45 m (15 pisos, laterales de 5,50 m) llega al tope de 70%; la densidad corta en
+    800 x 1,7 x 1.500 x 30 / 10.000 = 6.120 m2. El premio b sale de separarse más de 5,50 m."""
+    c = _vl([_lot(30, 50)], {"Calle A": STREET_A})
+    res = c.calc([0], "T1", 1500)
+    assert res["alternativa"].startswith("torre de 45 m")
+    assert res["niveles"] == 15
+    assert res["premio_art54"] == pytest.approx(0.70)
+    assert res["m2"] == 6120
+
+
+def test_vl_c1_sobre_mitre():
+    """C1 frentista a Av. Mitre: FOT 1,8, 400 hab/ha y 4 pisos (7.3.1)."""
+    av = LineString([(-100, 0), (200, 0)])
+    c = _vl([_lot(20, 40, fronts={"Av. Bartolomé Mitre": 20})], {"Av. Bartolomé Mitre": av})
+    res = c.calc([0], "C1A", 800)
+    assert res["fot_zona"] == 1.8 and res["niveles"] == 4
+
+
+def test_vl_c3_lateral_voluntario_de_6_m():
+    """C3: no se exigen laterales, pero si se hacen son de 6 m (7.3.3.9): el premio b solo con 6 o 6,50 m."""
+    c = _vl([_lot(30, 40)], {"Calle A": STREET_A})
+    res = c.calc([0], "C3", 1200)
+    assert res["niveles"] == 7
+    if "b laterales" in res["alternativa"]:
+        assert all(float(x) >= 6 or float(x) == 0 for x in res["alternativa"].split("b laterales ")[1].split(" m")[0].split("/"))
+
+
+def test_vl_patio_de_manzana_regular():
+    """4.4.2.4: manzana regular de 86 x 86 m: el patio queda a 22,50 + 0,25 x 36 = 31,50 m de la línea municipal; un lote
+    de 40 m de fondo deja 8,50 m de fondo (con (L - 20) / 2 serían 10 m)."""
+    from shapely.strtree import STRtree
+    lot = _lot(15, 40)
+    block = box(0, 10, 86, 96)
+    c = _vl([lot, {**lot, "g": block.difference(lot["g"])}], {"Calle A": STREET_A})
+    c.padron.tree = STRtree([p["g"] for p in c.padron.parcels])
+    x, how = c._patio_x(lot["g"])
+    assert x == pytest.approx(31.5) and "regular" in how
+    zr = c._zone_rules("R2", c.zones["R2"])
+    assert c._rear(40, {**zr, "_patio_x": x}, "R2", False) == pytest.approx(8.5)
+    assert c._rear(40, zr, "R2", False) == pytest.approx(10)
+    assert c._rear(40, zr, "R2", True) == 0
+
+
+def test_vl_zona_por_acera_altura_hasta_35_m():
+    """5.3.1.1 b: C2 (4 pisos) por acera sobre la Calle A; un lote de 60 m de fondo lleva la altura de C2 hasta 35 m y la
+    de R2 (3 pisos) detrás."""
+    c = _vl([_lot(20, 60)], {"Calle A": STREET_A})
+    c.padron.zones = [(box(-100, -10, 200, 45), "C2"), (box(-100, 45, 200, 200), "R2")]
+    c.padron.zone_of = lambda geom: [("R2", 1.0)]
+    c.cfg = {**c.cfg, "parcela": {**c.cfg["parcela"], "corredor_frentista": ["C2"]}}
+    band, back = c._acera_band(_lot(20, 60)["g"], "C2", {"Calle A": 20}, "")
+    assert band == ("Calle A", 35) and back == 3
+    res = c.calc([0], "C2", 1200)
+    assert any("zona por acera" in n for n in res["notas"])
+
+
+def test_vl_parcela_en_l_premios_sobre_frente_por_fondo():
+    """4.3.8.2: L con 12 m de frente, 40 m de fondo y 24 m de ancho atrás (720 m2): a, b y c solo sobre 12 x 40 = 480 m2
+    (2/3); d sobre todo el lote. R2: a 16% + c 15% = 31% x 2/3 + d 10% = 30,7%."""
+    g = box(0, 10, 12, 50).union(box(12, 30, 24, 50))
+    lot = {**_lot(12, 40), "g": g, "area": g.area}
+    res = _vl([lot], {"Calle A": STREET_A}).calc([0], "R2", g.area)
+    assert g.area == 720
+    assert res["premio_art54"] == pytest.approx(0.31 * 2 / 3 + 0.10, abs=0.001)
+    assert res["m2"] == round(170 * (1 + 0.31 * 2 / 3 + 0.10) * 30 / 10000 * 720)
+    assert any("4.3.8.2" in n for n in res["notas"]) and any("4.3.8.2" in f for f in res["flags"])
+
+
+def test_vl_parcela_regular_o_de_dos_calles_sin_recorte():
+    """Rectángulo, forma casi regular (85% o más) o frente a dos calles (4.3.8.5): el premio sobre todo el lote."""
+    c = _vl([_lot(15, 40)], {"Calle A": STREET_A})
+    assert c._premium_share(15, 40, 600, {"A": 15}) == 1
+    assert c._premium_share(15, 40, 680, {"A": 15}) == 1
+    assert c._premium_share(15, 40, 1200, {"A": 15}) == 0.5
+    assert c._premium_share(15, 40, 1200, {"A": 15, "B": 15}) == 1
+    assert _calc([_lot(15, 40)], {"Calle A": STREET_A})._premium_share(15, 40, 1200, {"A": 15}) == 1
+
+
+def test_vl_fos_no_sube_con_los_premios():
+    """4.3.2: el FOS no pasa el máximo de la zona ni con premios: la huella queda en 60% del lote."""
+    for w, depth, zone in ((15, 40, "R2"), (20, 30, "C2"), (30, 40, "C3"), (30, 30, "C3"), (20, 40, "C5")):
+        res = _vl([_lot(w, depth)], {"Calle A": STREET_A}).calc([0], zone, w * depth)
+        assert res["huella_m2"] <= 0.6 * w * depth + 1

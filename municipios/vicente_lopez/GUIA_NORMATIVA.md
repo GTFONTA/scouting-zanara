@@ -2,9 +2,7 @@
 
 Esta es la Fase 0 del 26/11/2026: los datos del municipio y una primera lectura del Código de Ordenamiento Urbano (C.O.U.), comparada con lo que trae UrbaSIG. Todavía no hubo consultas a los portales, y Vicente López no está en la agenda de corridas.
 
-**Estado:**
-- **Ya está armado:** el motor `zonas` con UrbaSIG, las localidades y calles de OSM y el `municipio.yaml`. Tiene el tope por densidad de 30 m²/hab, como Tigre y San Fernando.
-- **Qué falta:** las decisiones de la sección 5, que son de Gonzalo.
+**Estado:** el 30/11/2026 Gonzalo aprobó las 8 decisiones de la sección 5, y quedaron aplicadas (sección 5.1). Vicente López entra en la agenda último, cuando terminen CABA, Tigre y San Fernando. Todavía no se consultó ningún portal.
 
 **Fuentes** (PDFs en Drive, `01 - PROYECTOS CLAUDE/scouting-vicente-lopez/normativa/`):
 - **C.O.U., Ordenanza 14.509/00**, por secciones: 4 Tejido y volumetría, 5 Zonificación y 7 Morfología de las zonas. Son las copias de ecofield.net, con modificaciones hasta 2003–2006 (Ord. 15.494/01, 16.429/01, 17.669/02, 17.760/03, 18.733/03 y 18.875/03). Hay además un compendio de ordenanzas modificatorias de 2000 a 2006.
@@ -128,3 +126,34 @@ Como en Tigre y San Fernando, todo se aplica en `tools/municipio_pba.py` (`PARTI
   - multifamiliar según la densidad, salvo R1 e I1 (no), R2 (sí) y C4 (condicional);
   - sin vivienda, las zonas listadas arriba.
 - Tests: `tests/test_vicente_lopez.py`.
+
+### 5.1 Qué hace el motor (Gonzalo aprobó las 8 decisiones, 30/11/2026)
+
+Todo sale de `PARTIDOS['vicente_lopez']` (`planillas` y `filas_extra`) en `tools/municipio_pba.py` y de `municipios/vicente_lopez/municipio.yaml`. Los tests están en `tests/test_vicente_lopez.py`.
+
+1. **Umbrales** como San Isidro: incidencia < 400 USD/m², casi entre 400 y 500, 1.300 m² y loteo 0,6.
+2. **Agenda:** `primera_descarga: [caba, tigre, san_fernando, vicente_lopez]`, así que arranca recién cuando terminen los otros tres; después, los viernes en la rotación. La parcela catastral, la calculadora, el ranking y el englobamiento de la Fase 6 quedan apagados, como en San Fernando.
+3. **R2, vivienda multifamiliar especial.** La columna nueva `casas_especiales` da 3 casas en los primeros 240 m², más la densidad × 1,25 ÷ 4 en el resto, hasta 10, en lotes de 15 m de frente y 40 m de fondo o más. Cuentan como "agrupadas a la calle" por derecho (vía loteo). El valor del lote chico se calcula con la superficie por casa del lote (`m2_por_casa`). Ejemplos: 600 m² → 4, 1.000 m² → 7, 3.000 m² → 10. Flag `vivienda_multifamiliar_especial`.
+4. **Premios por ancho de parcela (×1,25)** en lotes de al menos 2 parcelas mínimas (`premio_ley_8912: {parcelas_min: 2, densidad: true}`), con la densidad en el mismo %:
+   - R2 1,25, R2/U32 1,5, R3 1,375;
+   - C1 1,8 (por la altura), C2 2,25, C5 2,5;
+   - C3, T1, T2 y T3L 3,125, sobre el FOT residencial de 2,5.
+
+   Los otros premios de UrbaSIG (×1,5, en R1, R4, C4, Rm y las zonas U) se sacaron, porque no se revisaron.
+5. **C1:** FOT 1,5 y 300 hab/ha (1,8 y 400 sobre Mitre y Laprida, flag `c1_mitre_laprida`).
+6. **U14.** Filas "R1 U14", "R2 U14" y "R3 U14", debajo de su zona (`alias_zonas`), que valen solo para galpones (flag `solo_galpon`: tipología galpón, o un título industrial que no sea una casa). Tienen FOT 1,0 / 1,2 / 1,5 (con premios 1,25 / 1,5 / 1,8) y 200 / 300 / 400 hab/ha. Ejemplo: un galpón de 1.900 m² en R2 da FOT 1,5, y la densidad lo deja en 1,12.
+7. **U13.** Fila "I1 U13" debajo de I1. Entre 4.650 y 10.000 m² (`formula_u13`), el FOT y la densidad salen de la fórmula del 7.11.13 sobre el lote neto, descontada la cesión de 8–12%. Ejemplo: 7.500 m² → FOT 1,30 y 460 hab/ha sobre el bruto.
+8. **Señales:**
+   - `factibilidad_cloacal_4312` desde 16 unidades;
+   - `casos_particulares_45` en R1 y R2;
+   - `ue_10000` desde 5.000 m² (Área de Desarrollo Concertado, `sup_min_ue: 5000`).
+
+**Cambio general del motor:** la zona de la vía multifamiliar ahora se elige por el FOT que deja la densidad (`m2_por_habitante`), no por el FOT nominal. Así un FOT alto que la densidad no puede llenar pierde contra uno más bajo que sí. Solo cambia algo donde hay tope por densidad (Tigre, San Fernando y Vicente López), y los tests de Tigre y San Fernando no cambiaron.
+
+Todavía no se midió sobre avisos reales: Vicente López no corrió nunca.
+
+### 5.2 Fase 6: calculadora por parcela (01/12/2026)
+
+Gonzalo aprobó las 9 propuestas de `PLAN_FASE6_VICENTE_LOPEZ.md`: premios del 4.3.8 lote por lote, pisos del Código, torres de T1 y T2, patio de manzana, zonas por acera hasta 35 m de fondo, retiros por calle, englobamiento normal y padrón 110. Están implementadas y apagadas en `municipio.yaml` hasta la primera corrida; ahí se comparan los resultados con y sin la calculadora.
+
+**02/12/2026:** Gonzalo aprobó aplicar el 4.3.8.2 (parcelas irregulares con frente a una calle: premios a, b y c solo sobre frente × fondo, con señal). Además se corrigió el FOS: no sube con los premios (4.3.2).

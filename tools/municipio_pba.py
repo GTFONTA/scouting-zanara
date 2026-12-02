@@ -60,7 +60,11 @@ COLUMNS = ["zona", "grupo", "relevancia", "fot", "fot_max", "fos", "altura_max",
            # houses on one lot by right (San Fernando, Gonzalo 26/11/2026): "area:n;..." = lots of more than `area` m2
            # take up to n houses (empty n: as many as the density gives, one every m2_terreno_por_unidad); smaller
            # lots one. m2_unidad_acceso_comun: land per house of the condominium with approval (empty: as by right)
-           "casas_por_lote", "m2_unidad_acceso_comun"]
+           "casas_por_lote", "m2_unidad_acceso_comun",
+           # houses in a row on one existing lot (Vicente López, C.O.U. 4.3.4.14 and 4.3.7.1, Gonzalo 30/11/2026):
+           # "base=3;base_m2=240;max=10;frente_min=15;fondo_min=40;premio=0.25" = `base` houses on the first `base_m2`
+           # m2 and, on the rest, the density x (1 + premio) / 4 people each, up to `max`; lots from frente_min x fondo_min
+           "casas_especiales"]
 ANCHO_CASA_AGRUPADA = 5
 
 PARTIDOS = {
@@ -217,7 +221,7 @@ PARTIDOS = {
             ("R2", {"fot_max": 2.25, "flags+": "premio_ley_8912",
                     "notas": "FOT 1,8 'que se incrementará' con premios (3.5.5.3, 3.20): x1,25 por ancho de parcela "
                              "entra en 11,20 m (PB+3)"}),
-            ("R1", {"fot_max": 3.1, "flags+": "premio_ley_8912",
+            ("R1", {"fot_max": 3.125, "flags+": "premio_ley_8912",
                     "notas": "Torre 2,4 + premios (3.5.4.3, 3.20): ancho y retiros laterales de 4 m, h 31,80 m"}),
             ("C1", {"fot_max": 3.9, "flags+": "premio_ley_8912",
                     "notas": "Torre 3 + premios (3.5.1.3, 3.20): ancho y retiros laterales de 4 m, h 38,40 m"}),
@@ -229,6 +233,66 @@ PARTIDOS = {
         # modifications). R1 is single-family (7.2.1.2); R2 admits multifamiliar (7.2.2.2: density 170 caps it);
         # I1 houses only (multifamiliar through U13, lots of 5.000-10.000 m2); C4 large-scale commerce
         "multi": [("R1", "No"), ("R2", "Sí"), ("I1", "No"), ("C4", "Condicional")],
+        # Gonzalo, 30/11/2026: the 8 decisions of GUIA_NORMATIVA.md (section 5), over the C.O.U. Designation prefix ->
+        # columns (first match wins). Premios (4.3.8, up to +70% of FOT and density) only where they were reviewed:
+        # +25% for the lot width on 2 minimum lots, inside the height of the zone; the other premios of UrbaSIG
+        # (x1,5 of the Ley 8912) are dropped
+        "fuente_planillas": "C.O.U. Ord. 14.509/00 (30/11/2026)",
+        "planillas": [
+            # #5: C1 FOT 1,5 and 300 hab/ha (7.3.1.4-5); 1,8 and 400 only on Av. Mitre and Laprida (4.5.4.4); PB+2
+            # (10,50 m) tops any premio at 0,6 x 3 = 1,8. UrbaSIG's 2,5 is the cap of any FOT with premios (4.3.3.4)
+            ("C1", {"fot": 1.5, "fot_max": 1.8, "densidad_neta": 300, "flags+": "premio_ley_8912;c1_mitre_laprida",
+                    "notas": "FOT 1,5 y 300 hab/ha, PB+2 (C.O.U. 7.3.1); frentistas a Av. Mitre y Laprida 1,8, 400 "
+                             "hab/ha y PB+3 (4.5.4.4); premios hasta 1,8 por la altura"}),
+            ("C2", {"fot_max": 2.25, "notas": "FOT 1,8, 350 hab/ha, PB+3 (7.3.2); premio por ancho x1,25 (4.3.8)"}),
+            ("C3", {"fot": 2.5, "fot_max": 3.125,
+                    "notas": "FOT 2,65 del que hasta 2,5 es residencial (7.3.3.4), 1.000 hab/ha, PB+6; premio x1,25"}),
+            ("C5", {"fot_max": 2.5, "notas": "FOT 2, 500 hab/ha, PB+4 (7.3.5); premio por ancho x1,25 (4.3.8)"}),
+            ("T1", {"fot_max": 3.125, "notas": "FOT 2,5, 800 hab/ha, torre de 45 m con retiros de 4 m (7.4.1); premio x1,25"}),
+            ("T2", {"fot": 2.5, "fot_max": 3.125, "densidad_neta": 1000,
+                    "notas": "FOT 2,5 residencial (2,8 solo oficinas), 1.000 hab/ha, 15 pisos con PB libre (7.4.2); premio x1,25"}),
+            ("T3L", {"fot": 2.5, "fot_max": 3.125,
+                     "notas": "FOT 2,65 del que hasta 2,5 es residencial (7.4.3.4), 800 hab/ha, 8 pisos; premio x1,25"}),
+            ("R3", {"fot_max": 1.375, "notas": "FOT 1,1, 300 hab/ha con cloaca (150 sin ella), PB+2 (7.2.3); premio x1,25"}),
+            # #3: R2 'vivienda multifamiliar especial' (4.3.4.14, 4.3.7.1): 3 houses on the first 240 m2 and the
+            # density + premios on the rest, up to 10, on existing lots of at least 15 x 40 m. #8: special heights
+            # between two collective buildings (4.5.2.2)
+            ("R2 /U32", {"fot_max": 1.5, "notas": "FOT 1,2, 300 hab/ha; premio x1,25"}),
+            ("R2", {"relevancia": "Alta", "fot_max": 1.25, "casas_especiales":
+                    "base=3;base_m2=240;max=10;frente_min=15;fondo_min=40;premio=0.25",
+                    "flags+": "premio_ley_8912;vivienda_multifamiliar_especial;casos_particulares_45",
+                    "notas": "FOT 1, 170 hab/ha, PB+2 (7.2.2); vivienda multifamiliar especial: 3 casas en los primeros "
+                             "240 m2 + densidad con premios en el resto, hasta 10, lote existente >= 15 x 40 m "
+                             "(4.3.4.14, 4.3.7.1); premio x1,25"}),
+            ("R1", {"fot_max": "", "flags+": "casos_particulares_45",
+                    "notas": "Unifamiliar, FOT 0,8, 120 hab/ha, PB+2 (7.2.1); entre dos edificios colectivos de más de "
+                             "3 pisos, colectiva con FOT y densidad de R2 hasta 15,50 m (4.5.2.1)"}),
+            # premios not reviewed: dropped (Rm1-3 depend on the Ord. 24.138/06; U zones are their own plans)
+            ("R4", {"fot_max": ""}), ("Rm", {"fot_max": ""}), ("C4", {"fot_max": ""}), ("U", {"fot_max": ""}),
+        ],
+        # #6 and #7: extra rows (productos.alias_zonas in municipio.yaml puts them under their zone)
+        "filas_extra": [
+            # #6: U14 (7.11.14), a shed with an approved plan of taller, industria or depósito in an R zone, by right
+            # (the owner declares it): multifamiliar with FOT 1,0 / 1,2 / 1,5 and 200 / 300 / 400 hab/ha, PB+2.
+            # Only for listings of sheds (flag solo_galpon). Premios as the zone (subdivision 30 x 900, 7.11.14.3), the
+            # R3 one topped by PB+2 (0,6 x 3 = 1,8)
+            *[{"zona": f"{z} U14", "grupo": "Reconversión de edificios industriales (U14)", "relevancia": "Alta",
+               "fot": fot, "fot_max": prem, "fos": 0.6, "multifamiliar": "Sí",
+               "regla_unidades": "Densidad neta de la zona (multifamiliar)", "subdiv_ancho_min": 30, "subdiv_sup_min": 900,
+               "densidad_neta": dens, "flags": "solo_galpon;u14_reconversion_galpon;premio_ley_8912",
+               "fuente": "C.O.U. 7.11.14 (30/11/2026)",
+               "notas": f"Galpón con plano aprobado de taller, industria o depósito en {z}: multifamiliar FOT {fot}, "
+                        f"{dens} hab/ha, PB+2, con los premios del 4.3.8 (x1,25 hasta la altura: {prem}); se puede "
+                        f"conservar la estructura hasta 15,50 m; estudio de impacto desde 2.500 m2"}
+              for z, fot, prem, dens in (("R1", 1.0, 1.25, 200), ("R2", 1.2, 1.5, 300), ("R3", 1.5, 1.8, 400))],
+            # #7: U13 (7.11.13), I1 lots of 5.000 to 10.000 m2 (7% tolerance) to multifamiliar: FOT and density by
+            # the formula of productos.formula_u13 on the net lot (cesión 8-12%)
+            {"zona": "I1 U13", "grupo": "Urbanización U13 en zona I1", "relevancia": "Alta", "fot": 1.8, "fos": 0.6,
+             "multifamiliar": "Sí", "regla_unidades": "Densidad neta de la zona (multifamiliar)", "densidad_neta": 650,
+             "flags": "formula_u13;u13_reconversion_i1", "fuente": "C.O.U. 7.11.13 (30/11/2026)",
+             "notas": "I1 de 5.000 a 10.000 m2: FOT 1,1 + (sup - 5.000) x 1,4 / 10.000 hasta 1,8; densidad 350 + "
+                      "(sup - 5.000) x 650 / 10.000 hasta 650; cesión 8 + (sup - 5.000) x 9 / 10.000 hasta 12%"},
+        ],
         # no housing: military and state land (AA to JJ), parks and clubs (E1A, EQ, IDE, ES), coast (FC), reserves
         # (RES: no subdivision until lifted), uso específico, offices (T4), built conjuntos and special plans (U5, U7,
         # U9, U16, U26), Puente Saavedra, regularización
@@ -328,7 +392,7 @@ def zone_row(name: str, props: list[dict], conf: dict) -> dict:
             if col == "_vivienda":
                 continue
             if col == "flags+":
-                row["flags"] = ";".join(dict.fromkeys(x for x in row["flags"].split(";") + [value] if x))
+                row["flags"] = ";".join(dict.fromkeys(x for x in row["flags"].split(";") + value.split(";") if x))
             else:
                 row[col] = _num(value) if isinstance(value, (int, float)) else value
         if row["multifamiliar"] == "Sí":

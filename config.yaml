@@ -191,9 +191,10 @@ incremental:
 agenda:
   # Gonzalo, 24/11/2026: las corridas se hacen solas mientras la PC está prendida (src/agenda.py, tarea "Scouting
   # automático": al iniciar sesión, al desbloquear y cada hora). San Isidro sigue con su tarea de los lunes 10:30.
-  primera_descarga: [caba, tigre, san_fernando]   # en este orden, cada una hasta terminar su primera descarga
-  rotacion: [san_isidro, caba, tigre, san_fernando, null, null, null]   # lunes a domingo, una vez terminadas
-                                   # (viernes libre: Vicente López cuando esté)
+  primera_descarga: [caba, tigre, san_fernando, vicente_lopez]   # en este orden, cada una hasta terminar su primera descarga
+                                   # (Vicente López: Gonzalo, 30/11/2026, recién después de terminar CABA)
+  rotacion: [san_isidro, caba, tigre, san_fernando, vicente_lopez, null, null]   # lunes a domingo, una vez terminadas
+                                   # (viernes: Vicente López)
   tandas_por_dia: 2                # en primera descarga, hasta 2 tandas del mismo municipio por día...
   horas_entre_tandas: 4            # ...separadas al menos 4 horas
   horas_max_corrida: 4             # una corrida sin terminar más vieja que esto se da por cortada

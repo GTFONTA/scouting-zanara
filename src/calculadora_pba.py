@@ -1,4 +1,6 @@
-"""Fase 6: calculadora por parcela de los municipios de la Provincia (Tigre y San Fernando; Gonzalo, 30/11/2026).
+"""Fase 6: calculadora por parcela de los municipios de la Provincia (Tigre y San Fernando, Gonzalo 30/11/2026; Vicente
+López, 01/12/2026: premios del C.O.U. 4.3.8 with a base and a table for b, floors of the Code, towers whose laterals
+grow above 30 m, patio de manzana 4.4.2 and the 35 m depth of the zones delimited by acera 5.3.1.1).
 Same interface as calculadora.Calculadora. Rules in municipios/<slug>/calculadora.yaml (parcela.calculadora_reglas);
 FOT, FOS, density and setbacks of each zone from normativa_zonas.csv (San Fernando: setbacks, heights and towers of
 the Código 3603/91 in its yaml, premiums of art. 3.20 with their own steps). Described for Tigre:
@@ -90,10 +92,12 @@ class CalculadoraPBA:
                 avenues.append(transform(_TO_M, shape(f["geometry"])))
         self.avenues = avenues
         self.ave_tree = STRtree(avenues) if avenues else None
+        self._blocks: dict = {}
 
     # ------------------------------------------------------------ interface shared with calculadora.Calculadora
     def available(self, zone: str) -> bool:
-        return zone in self.zones
+        only = self.r.get("zonas_calculadora")              # Vicente López: only the zones whose Code was read
+        return zone in self.zones and (not only or bool(re.search(only, zone)))
 
     def parcelamiento(self, idx, zone):
         return None
@@ -233,8 +237,45 @@ class CalculadoraPBA:
             out["frente"] = extra.get("frente")
         if out["fondo_base"] is None:
             out["fondo_base"] = extra.get("fondo_base")
-        out.update({k: extra.get(k) for k in ("fondo_min", "sin_tope_fondo", "frente_eje_m")})
+        out.update({k: extra.get(k) for k in ("fondo_min", "sin_tope_fondo", "frente_eje_m", "frente_esquina",
+                                              "lateral_uno_m", "lateral_desde_ancho_m", "lateral_voluntario_min_m",
+                                              "patio_manzana")})
         return out
+
+    # ------------------------------------------------------------ patio de manzana (Vicente López, C.O.U. 4.4.2)
+    def _block(self, g):
+        """The manzana around the lot: the parcels of the padrón within 200 m merged across their shared boundaries
+        (streets stay as gaps); None without a padrón index."""
+        tree = getattr(self.padron, "tree", None)
+        if tree is None:
+            return None
+        key = (round(g.centroid.x), round(g.centroid.y))
+        if key not in self._blocks:
+            near = [self.padron.parcels[int(j)]["g"] for j in tree.query(g.buffer(200))]
+            merged = unary_union([x.buffer(0.6) for x in near]).buffer(-0.6)
+            block = next((m for m in getattr(merged, "geoms", [merged]) if m.intersects(g.centroid)), None)
+            self._blocks[key] = block
+        return self._blocks[key]
+
+    def _patio_x(self, g) -> tuple[float | None, str]:
+        """(distance from the municipal line to the patio de manzana, how): regular manzana (4.4.2.3-4: a rectangle
+        within 5 degrees whose shorter side is 80-100% of the longer) -> 22,50 m + 0,25 m per whole metre that the mean
+        side passes 50 m (no patio under 50 m: inf); irregular or unknown -> None (the lot uses f = 0,5 (L - 20))."""
+        p = self.r.get("patio_manzana") or {}
+        block = self._block(g)
+        if block is None or block.is_empty:
+            return None, "manzana no identificada en el padrón: fondo 0,5 (L - 20)"
+        rect = block.minimum_rotated_rectangle
+        xs = list(rect.exterior.coords)
+        a, b = math.dist(xs[0], xs[1]), math.dist(xs[1], xs[2])
+        regular = block.area / rect.area >= p.get("rectangulo_min", 0.93) and min(a, b) / max(a, b) >= 0.8
+        if not regular:
+            return None, f"manzana irregular ({a:.0f} x {b:.0f} m): fondo 0,5 (L - 20) (4.4.2.5)"
+        mean = (a + b) / 2
+        if mean < p.get("lado_min_m", 50):
+            return math.inf, f"manzana regular de {a:.0f} x {b:.0f} m: sin patio de manzana (4.4.2.4 a)"
+        x = p.get("base_m", 22.5) + p.get("por_m", 0.25) * math.floor(mean - p.get("lado_min_m", 50))
+        return x, f"manzana regular de {a:.0f} x {b:.0f} m: patio a {x:.2f} m de la línea municipal (4.4.2.4)"
 
     def _street_width(self, name: str) -> float:
         """Width between municipal lines estimated from the OSM class (calculadora.yaml 'ancho_calle_por_clase')."""
@@ -244,6 +285,14 @@ class CalculadoraPBA:
 
     def _rear(self, depth: float, zr: dict, zone: str, corner: bool) -> float:
         esq = self.r.get("esquina") or {}
+        if zr.get("patio_manzana"):                 # Vicente López 4.4.2 and 4.4.8: patio de manzana, at least 4 m
+            if corner:
+                return 0.0                          # 4.4.8.2: no rear on corners (a 16 m2 patio instead)
+            least = zr.get("fondo_min") or 4.0
+            x = zr.get("_patio_x")
+            if x is None:
+                return max(least, (depth - 20) / 2)
+            return max(least, depth - x)
         if corner and zone in (esq.get("sin_fondo") or []):
             return 0.0
         if corner and esq.get("sin_fondo_fondo_menor_m") and depth < esq["sin_fondo_fondo_menor_m"]:
@@ -257,11 +306,15 @@ class CalculadoraPBA:
         return rear
 
     # ------------------------------------------------------------ footprint
-    def _plates(self, g, fronts: dict, zone: str, corner: bool, extras: list[float], rf: float, zr: dict):
-        """Function (extra front setback, left, right) -> footprint area, and the main street's depth."""
+    def _plates(self, g, fronts: dict, zone: str, corner: bool, extras: list[float], rf: float, zr: dict,
+                band: tuple[str, float] | None = None):
+        """Function (extra front setback, left, right) -> footprint area, and the main street's depth. A corner with
+        'frente_esquina' takes that setback on its main street (Vicente López: R2 none on one street, 2 m on the
+        other). band (street, depth): plate(..., front=True) gives only the part within that depth of the street."""
         main = max(fronts, key=lambda n: fronts[n])
         bands_by_extra, strips, info = {e: [] for e in extras}, [], {}
         u_main = None
+        cut = None
         for name in fronts:
             axis = self._axis(name, g)
             if axis is None:
@@ -271,11 +324,14 @@ class CalculadoraPBA:
             lo, hi = _span(g, origin, u)
             depth = hi - max(lo, d_lm)
             rear = self._rear(depth, zr, zone, corner)
+            rf_n = zr["frente_esquina"] if corner and name == main and zr.get("frente_esquina") is not None else rf
             if name == main:
-                u_main, info = u, {"fondo_m": depth, "retiro_fondo_m": rear, "retiro_frente_m": rf}
+                u_main, info = u, {"fondo_m": depth, "retiro_fondo_m": rear, "retiro_frente_m": rf_n}
+            if band and name == band[0]:
+                cut = axis.buffer(d_lm + band[1])
             strips.append(axis.buffer(d_lm + 1.5))
             for e in extras:
-                ahead = rf + (e if name == main else 0.0)
+                ahead = rf_n + (e if name == main else 0.0)
                 if depth - rear > ahead:
                     bands_by_extra[e].append(axis.buffer(d_lm + depth - rear).difference(axis.buffer(d_lm + ahead)))
         if u_main is None:
@@ -302,7 +358,7 @@ class CalculadoraPBA:
         left_g, right_g = unary_union(left) if left else None, unary_union(right) if right else None
         cache: dict = {}
 
-        def plate(e: float, lw: float, rw: float) -> float:
+        def plate(e: float, lw: float, rw: float, front: bool = False) -> float:
             key = (e, lw, rw)
             if key not in cache:
                 a = base_area[e]
@@ -310,8 +366,8 @@ class CalculadoraPBA:
                     a = a.difference(left_g.buffer(lw, cap_style=2))
                 if rw > 0 and right_g is not None:
                     a = a.difference(right_g.buffer(rw, cap_style=2))
-                cache[key] = a.area
-            return cache[key]
+                cache[key] = (a.area, a.intersection(cut).area if cut is not None else a.area)
+            return cache[key][1 if front else 0]
         info["dos_laterales"] = left_g is not None and right_g is not None
         info["lados"] = (left_g is not None, right_g is not None)    # a corner has one lateral boundary only
         return plate, info
@@ -325,7 +381,7 @@ class CalculadoraPBA:
         shift = 0.0
         if lots > 1:
             shift = max(0.0, (_f(row.get("subdiv_ancho_min")) or 0) - steps[0]["desde"])
-        a = 0.0
+        a = a54.get("a_base", 0.0) if width > steps[0]["desde"] + shift else 0.0   # VL 4.3.8.1 a: 10% over 10 m
         for k, st in enumerate(steps):
             lo = st["desde"] + shift
             hi = steps[k + 1]["desde"] + shift if k + 1 < len(steps) else math.inf
@@ -339,13 +395,28 @@ class CalculadoraPBA:
                 extra = min(ex.get("max", 0.10), max(0.0, long_side - lmin) * ex.get("por_m", 0.01))
         return a, extra
 
-    def _b(self, x: float) -> float:
+    def _b(self, x: float, above: float | None = None) -> float:
+        """Premium for the separation x from one lateral boundary; above: a tower only earns it past its required
+        setback (Vicente López 4.4.9.3). 'b_tabla' [[m, %], ...]: the % of the largest m within x."""
         a54 = self.r.get("art_54") or {}
+        if above is not None and x <= above + 1e-9:
+            return 0.0
+        if a54.get("b_tabla"):
+            return max([pct for m, pct in a54["b_tabla"] if m <= x + 1e-9], default=0.0)
         b_min = a54.get("b_min_m", 4)
         if x < b_min:
             return 0.0
         base = a54.get("b_base", a54.get("b_por_m", 0.03) * b_min)
         return min(base + a54.get("b_por_m", 0.03) * (x - b_min), a54.get("b_max_por_lado", 0.15))
+
+    def _premium_share(self, width: float, depth: float | None, s: float, fronts: dict) -> float:
+        """Vicente López 4.3.8.2: in an L, T or otherwise irregular lot with front to one street, premiums a, b and c
+        count only over front x depth. That share of the lot's area, 1 when it reaches art_54.irregular.desde."""
+        irr = (self.r.get("art_54") or {}).get("irregular")
+        if not irr or not depth or not s or len(fronts) != 1:
+            return 1.0
+        share = width * depth / s
+        return share if share < irr.get("desde", 0.85) else 1.0
 
     # ------------------------------------------------------------ main
     def _types(self, zone: str, h: dict, piso: float) -> list[dict]:
@@ -360,9 +431,15 @@ class CalculadoraPBA:
         out = [own]
         for pat, t in (self.r.get("torres_alternativa") or {}).items():
             if re.search(pat, zone):
-                n = max(int(math.floor(t["altura_m"] / piso + 1e-9)) - (1 if t.get("pb_sin_vivienda") else 0), 1)
+                floors = t.get("pisos") or int(math.floor(t["altura_m"] / piso + 1e-9))
+                n = max(floors - (1 if t.get("pb_sin_vivienda") else 0), 1)
+                lat = t.get("lateral_min_m", 4)
+                grow = t.get("lateral_crece") or {}
+                if grow:                                 # VL 4.4.9.4: +0,10 m per metre above 30 m, all the way up
+                    lat += max(0.0, t["altura_m"] - grow.get("desde_m", 30)) * grow.get("por_m", 0.10)
                 out.append({"nombre": f"torre de {t['altura_m']:g} m ({t['fuente']})", "niveles": n,
-                            "niveles_sin_escalonamiento": n, "torre": True, "lateral_min": t.get("lateral_min_m", 4),
+                            "niveles_sin_escalonamiento": n, "torre": True, "lateral_min": round(lat, 2),
+                            "b_solo_exceso": bool(t.get("b_solo_exceso")),
                             "lateral_h_div": None, "n_base": 0, "altura_m": t["altura_m"],
                             "frente_min": t.get("frente_min_m", 0), "frente_h_div": t.get("frente_h_div"),
                             "flag": t.get("flag"),
@@ -396,6 +473,7 @@ class CalculadoraPBA:
         premio = a54.get("zonas_flag", "premio_ley_8912") in (row.get("flags") or "") or bool(a54.get("todas_las_zonas"))
         h = self.height(g, zone, row, localidad, fronts)
         fot, fos = _f(row["fot"]), _f(row["fos"]) or 1.0
+        dens_ex = None
         dens = _f(row.get("densidad_neta_potencial")) or _f(row.get("densidad_neta"))
         per_hab = self.cfg["productos"].get("m2_por_habitante")
         piso = self.g.get("altura_piso_m", 2.8)
@@ -415,7 +493,22 @@ class CalculadoraPBA:
                     fot = ex["fot"]
                 if ex.get("frente") is not None:
                     rf = ex["frente"]
+                if ex.get("densidad"):
+                    dens_ex = ex["densidad"]
+                if ex.get("pb") is not None:                     # Vicente López C1 on Mitre / Laprida: PB+3
+                    n = int(ex["pb"]) + 1
+                    h = {**h, "niveles": n, "niveles_sin_escalonamiento": n,
+                         "notas": [f"PB+{ex['pb']} por la calle"]}
+                if ex.get("sin_premios"):                        # C5 on Ugarte (Ord. 18.733/03)
+                    premio = False
+                if ex.get("flag"):
+                    flags.append(ex["flag"])
                 notes_extra.append(ex["nota"])
+        if dens_ex:
+            dens = dens_ex
+        if zr.get("patio_manzana") and not is_corner:
+            zr["_patio_x"], how = self._patio_x(g)
+            notes_extra.append(how)
         if zr.get("frente_eje_m"):                               # C1: at least 7 m from the street's axis
             rf = max(rf, zr["frente_eje_m"] - self._street_width(streets[0]) / 2)
         for tv in self.r.get("frente_por_calle") or []:          # San Fernando 3.3: trama viaria
@@ -428,6 +521,13 @@ class CalculadoraPBA:
         both = _f(row.get("retiro_bilateral")) or 0.0
         pct, least = _f(row.get("retiro_lateral_pct")), _f(row.get("retiro_lateral_min")) or 0.0
         one = max(least, pct / 100 * width) if pct and width > self.g.get("lateral_sin_retiro_m", 11) else 0.0
+        if not pct and zr.get("lateral_uno_m") and width > (zr.get("lateral_desde_ancho_m") or 0):
+            one = zr["lateral_uno_m"]                            # VL R1 / T1: 3 m on one side over 15 m of width
+        vol_min = zr.get("lateral_voluntario_min_m")             # VL C3: none required, 6 m when made (7.3.3.9)
+        band, back_levels = self._acera_band(g, zone, fronts, localidad)
+        if band:
+            notes_extra.append(f"zona por acera ({band[0]}): altura de {zone} hasta {band[1]:g} m de fondo, "
+                               f"{back_levels} niveles detrás (5.3.1.1 b)")
         extras = list(a54.get("c_opciones_m") or [0]) if premio else [0]
         a, a_corner = self._a(width, long_side, zone, row, lots) if premio else (0.0, 0.0)
         d_opts = list(a54.get("d_opciones") or [0]) if premio else [0]
@@ -440,13 +540,15 @@ class CalculadoraPBA:
             if typ.get("frente_h_div"):                          # San Fernando towers: H/4 - D/2, at least the minimum
                 rf_t = max(rf, typ["frente_min"], typ["altura_m"] / typ["frente_h_div"]
                            - self._street_width(streets[0]) / 2)
-            plate, info = self._plates(g, fronts, zone, is_corner, extras, rf_t, zr)
+            plate, info = self._plates(g, fronts, zone, is_corner, extras, rf_t, zr, band)
             if plate is None:
                 continue
             if not plate_info:
                 plate_info = info
-            b_ok = premio and (typ["torre"] or one > 0 or both > 0 or not a54.get("b_solo_con_laterales"))
-            opts = list(a54.get("b_opciones_m") or [4, 5]) if b_ok else []
+            b_ok = premio and (typ["torre"] or one > 0 or both > 0 or bool(vol_min)
+                               or not a54.get("b_solo_con_laterales"))
+            opts = [x for x in (a54.get("b_opciones_m") or [4, 5]) if not vol_min or typ["torre"] or x >= vol_min] \
+                if b_ok else []
 
             sides = info.get("lados", (True, True))
 
@@ -469,18 +571,22 @@ class CalculadoraPBA:
                 vals = sorted({0.0, one} | set(opts))
                 return [(x, y) for x in vals for y in vals if not one or max(x, y) >= one]
 
-            def search(levels: int | None, typ=typ, plate=plate, lateral_pairs=lateral_pairs) -> tuple[dict | None, float]:
+            k = self._premium_share(width, info.get("fondo_m"), s, fronts) if premio else 1.0
+
+            def search(levels: int | None, typ=typ, plate=plate, lateral_pairs=lateral_pairs,
+                       k=k) -> tuple[dict | None, float]:
                 best, best_plate = None, 0.0
                 n_base = typ["n_base"]
+                above = typ["lateral_min"] if typ.get("b_solo_exceso") else None
                 for e, (lw, rw), r in product(extras, lateral_pairs(levels), d_opts):
-                    b = self._b(lw) + self._b(rw) if premio else 0.0
+                    b = self._b(lw, above) + self._b(rw, above) if premio else 0.0
                     c = min(a54.get("c_por_m", 0.03) * e, a54.get("c_max", 0.15)) if premio else 0.0
                     d = min(r, a54.get("d_max", 0.10))
-                    P = min(a54.get("tope", 0.70), a + a_corner + b + c + d) if premio else 0.0
+                    P = min(a54.get("tope", 0.70), k * (a + a_corner + b + c) + d) if premio else 0.0
                     if r:
                         fos_cap = fos - r if d_points else fos * (1 - r)
-                    else:
-                        fos_cap = fos * (1 + P)
+                    else:                                        # VL 4.3.2: the FOS never rises, not even with premiums
+                        fos_cap = fos if a54.get("fos_fijo") else fos * (1 + P)
                     if fas:
                         fos_cap = min(fos_cap, 1 - fas)
                     geo = plate(e, lw, rw)
@@ -493,6 +599,10 @@ class CalculadoraPBA:
                     elif typ["torre"] and n_base and levels > n_base:
                         low_ = min(plate(e, 0.0, 0.0), fos_cap * s)
                         env = low_ * n_base + top * (levels - n_base)
+                    elif band and back_levels is not None and not typ["torre"]:
+                        geo_front = plate(e, lw, rw, True)
+                        share = geo_front / geo if geo else 1.0
+                        env = top * (share * levels + (1 - share) * min(back_levels, levels))
                     else:
                         env = top * levels
                     by_fot = fot * (1 + P) * s
@@ -500,7 +610,7 @@ class CalculadoraPBA:
                     m2 = min(by_fot, env, by_dens)
                     tope = "FOT" if m2 == by_fot else ("envolvente" if m2 == env else "densidad")
                     res = {"m2": m2, "P": P, "a": a, "a_esq": a_corner, "b": b, "c": c, "d": d, "e": e, "lw": lw,
-                           "rw": rw, "r": r, "planta": top, "geo": geo, "tope": tope, "fos_cap": fos_cap}
+                           "rw": rw, "r": r, "planta": top, "geo": geo, "tope": tope, "fos_cap": fos_cap, "k": k}
                     if best is None or (round(m2), -P) > (round(best["m2"]), -best["P"]):
                         best = res
                 return best, best_plate
@@ -537,6 +647,10 @@ class CalculadoraPBA:
                 parts.append(f"d huella {best['r']:.1%} menor que el FOS +{best['d']:.1%}")
         name = (f"{label} +{best['P']:.1%} (" + "; ".join(parts) + ")" if parts else
                 f"{label} sin premio" if premio else f"zona sin premios del {label}")
+        if best["k"] < 1 and (best["a"] or best["a_esq"] or best["b"] or best["c"]):
+            notes.append(f"parcela irregular: premios a, b y c sobre frente x fondo, {best['k']:.0%} de la superficie "
+                         f"({a54['irregular'].get('articulo', '')})")
+            flags.append(a54["irregular"].get("flag", "parcela irregular: verificar la superficie con premio"))
         if typ["nombre"]:
             name = f"{typ['nombre']}, {name}"
             notes += typ["notas"]
@@ -563,6 +677,33 @@ class CalculadoraPBA:
         return out
 
     # ------------------------------------------------------------ two zones
+    def _acera_band(self, g, zone: str, fronts: dict, localidad: str) -> tuple[tuple[str, float] | None, int | None]:
+        """Vicente López 5.3.1.1 b: in a zone delimited by acera (parcela.corredor_frentista) the height of the zone
+        reaches only 35 m deep from the street of the strip; behind, the neighbouring zone's. ((street, depth), levels
+        behind) when the lot goes deeper than that, else (None, None)."""
+        depth_max = (self.r.get("acera") or {}).get("profundidad_m")
+        if not depth_max or zone not in ((self.cfg.get("parcela") or {}).get("corredor_frentista") or []) or \
+                not getattr(self.padron, "zones", None):
+            return None, None
+        for name in sorted(fronts, key=lambda n: -fronts[n]):
+            axis = self._axis(name, g)
+            if axis is None:
+                continue
+            piece = axis.intersection(g.buffer(25))
+            if piece.is_empty or not any(z == zone and geom.intersection(piece.buffer(3)).area > 1
+                                         for geom, z in self.padron.zones):
+                continue
+            back = g.difference(axis.buffer(g.distance(axis) + depth_max))
+            if back.area < 20:
+                return None, None
+            zs = [z for z, _ in self.padron.zone_of(back) if z != zone] if hasattr(self.padron, "zone_of") else []
+            other = next((z for z in zs if z in self.zones), None)
+            if not other:
+                return None, None
+            hb = self.height(back, other, self.zones[other], localidad, fronts)
+            return (name, depth_max), hb["niveles"]
+        return None, None
+
     def corridor_zone(self, idx: list[int], zones: list[str]) -> tuple[str, str] | None:
         """San Fernando 3.21: the commercial corridors are the parcels 'frentistas a' a street. Of the parcel's zones,
         the corridor zone (parcela.corredor_frentista) whose polygon holds the street the parcel fronts, next to it."""

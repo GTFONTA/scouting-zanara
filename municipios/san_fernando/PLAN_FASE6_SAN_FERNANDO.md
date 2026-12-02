@@ -146,3 +146,7 @@ El aeródromo (3.8.1) sigue como señal: torres de C1 y R1, DRC y Reconquista a 
   - R2 da FOT 2,2 a 2,4 con 4 niveles.
   - Las torres de R1 dan 3,4 a 3,6, y las de C1 de 4 a 5.
 - **Apagado** en `municipio.yaml` hasta la primera corrida de San Fernando (`--con-parcela --con-calculadora --con-englobamiento`).
+
+## Corrección del 02/12/2026 (aprobada por Gonzalo)
+
+El FOS ya no sube con los premios (`art_54.fos_fijo`): el 3.20 art. 1º incrementa solo el FOT y la densidad, y el FOS es el máximo de la zona (3.5.1.2). Medido en hasta 120 parcelas de 400 a 6.000 m² por zona: C1 baja en 61 de 120 (mediana 9,5%), C2 en 116 de 120 (10,6%), C4Ue en 21 de 21 (18,5%) y R2 en 17 de 120 (3,3%); R1, C2A y C3 no cambian. En RR RUM (FOS 0,3), 12 de 31 quedan sin resultado porque no llegan a la planta tipo de 190 m²: todas de menos de 600 m² y con menos de 700 m² construibles antes.

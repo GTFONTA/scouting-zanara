@@ -46,11 +46,21 @@ def test_san_isidro_goes_first():
     assert decide(datetime(2026, 12, 2, 12, 0), [], K)[0] == "caba"
 
 
+def test_vicente_lopez_goes_last():
+    """Gonzalo, 30/11/2026: Vicente López only after CABA (and Tigre and San Fernando) finish their first download."""
+    three = [SI_DONE] + [Run(m, datetime(2026, 11, 28, 11, 0), True, []) for m in ("caba", "tigre")]
+    assert decide(TUE, three, K)[0] == "san_fernando"
+    four = three + [Run("san_fernando", datetime(2026, 11, 29, 11, 0), True, [])]
+    assert decide(TUE, four, K)[0] == "vicente_lopez"
+
+
 def test_weekly_rotation_once_everything_is_downloaded():
-    done = [SI_DONE] + [Run(m, datetime(2026, 11, 28, 11, 0), True, []) for m in ("caba", "tigre", "san_fernando")]
+    done = [SI_DONE] + [Run(m, datetime(2026, 11, 28, 11, 0), True, [])
+                        for m in ("caba", "tigre", "san_fernando", "vicente_lopez")]
     assert decide(TUE, done, K)[0] == "caba"                                    # Tuesday
     assert decide(datetime(2026, 12, 2, 11, 0), done, K)[0] == "tigre"          # Wednesday
-    assert decide(datetime(2026, 12, 4, 11, 0), done, K)[0] is None             # Friday: free (Vicente López later)
+    assert decide(datetime(2026, 12, 4, 11, 0), done, K)[0] == "vicente_lopez"  # Friday
+    assert decide(datetime(2026, 12, 5, 11, 0), done, K)[0] is None             # Saturday: free
 
 
 def test_a_municipio_that_only_fails_is_skipped():

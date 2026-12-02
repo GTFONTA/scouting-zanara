@@ -1,21 +1,39 @@
 # Scouting Vicente López — se superpone a config.yaml (ver src/config.py). Datos de tools/municipio_pba.py.
 # Normativa: UrbaSIG de la Provincia (C.O.U. Ord. 14.509/00 y modificatorias; capa 12-2020).
-# Fase 0 del 26/11/2026, sin Gonzalo: las decisiones a validar están en GUIA_NORMATIVA.md (sección 5).
-# Todavía no está en la agenda de corridas (config.yaml, agenda:) ni se consultaron sus búsquedas en los portales.
+# Fase 0 del 26/11/2026; Gonzalo aprobó las 8 decisiones de GUIA_NORMATIVA.md (sección 5) el 30/11/2026.
+# En la agenda va última en la primera descarga (después de CABA, Tigre y San Fernando) y los viernes en la rotación.
 
 municipio:
   nombre: Vicente López
   motor: zonas
   en_prueba: true
 
-criterio:                          # a validar (GUIA 5 #1): como San Isidro, porque Vicente López vende igual o más caro
+criterio:                          # Gonzalo, 30/11/2026 (#1): como San Isidro, porque Vicente López vende igual o más caro
   m2_construibles_min: 1300
   incidencia_max_usd: 400
   incidencia_casi_max_usd: 500
 
 productos:
   normativa_csv: municipios/vicente_lopez/normativa_zonas.csv
-  alias_zonas!: {}
+  alias_zonas!:                    # #6 y #7: filas de reconversión debajo de su zona (tools/municipio_pba.py, filas_extra)
+    R1: [R1, R1 U14]
+    R2: [R2, R2 U14]
+    R3: [R3, R3 U14]
+    I1: [I1, I1 U13]
+  dos_zonas:                       # Fase 6 #6: zonas por acera (parcela.corredor_frentista); el resto, prorrateo y "casi"
+    prorrateo: "lote en dos zonas fuera de las delimitadas por acera: el C.O.U. los divide en sectores (4.4.11.5, 5.3.1.7): prorrateo por superficie"
+  premio_ley_8912:                 # #4: premios del 4.3.8 (fot_max de la zona) en lotes de 2 parcelas mínimas o más
+    parcelas_min: 2
+    densidad: true                 # la densidad sube en el mismo % que el FOT (4.3.8.1)
+  formula_u13:                     # #7: C.O.U. 7.11.13, lotes de I1 de 5.000 a 10.000 m² (7% de tolerancia en menos)
+    sup_min: 4650
+    sup_max: 10000
+    base: 5000
+    fot: [1.1, 1.4, 1.8]           # a + (sup - base) x b / 10.000, hasta c
+    densidad: [350, 650, 650]
+    cesion_pct: [8, 9, 12]         # se cede este % del lote: FOT y densidad sobre el neto
+  factibilidad_cloacal_uf: 15      # #8: más de 15 unidades pide factibilidad de AySA (4.3.4.13)
+  sup_min_ue: 5000                 # #8: Área de Desarrollo Concertado del HCD desde 5.000 m² (7.11.19): flag ue_10000
   m2_por_habitante: 30             # como Tigre y San Fernando: la densidad limita los m² (2 personas por dormitorio, C.O.U. 4.3.4.2)
   comparables:
     busquedas_mercadolibre:
@@ -29,6 +47,13 @@ productos:
       gran_predio_3000: "predio grande: verificar cesiones Ley 8912 y Título 10 del C.O.U."
       manzana_7400: "posible manzana completa: verificar Ley 8912"
       ue_10000: "más de 5.000 m²: puede tratarse como Área de Desarrollo Concertado del HCD (C.O.U. 7.11.19)"
+      premio_ley_8912_aplicado: "FOT y densidad con el premio por ancho de parcela del C.O.U. 4.3.8 (x1,25): verificar"
+      c1_mitre_laprida: "frentista a Av. Mitre o Laprida: FOT 1,8, 400 hab/ha y PB+3 (C.O.U. 4.5.4.4)"
+      vivienda_multifamiliar_especial: "R2: hasta 10 casas en tira por lote existente de 15 x 40 m o más; cada una de 3,50 m de ancho, cochera de 12,50 m², patio de 14 m², PB+1 en el fondo y sin unidades superpuestas (C.O.U. 4.3.4.14)"
+      casos_particulares_45: "entre dos edificios colectivos de más de 3 pisos se puede subir hasta 15,50 m con los indicadores de la zona siguiente (C.O.U. 4.5.2): ver linderos"
+      u14_reconversion_galpon: "galpón en zona R: reconversión U14 por derecho si tiene plano aprobado de taller, industria o depósito (C.O.U. 7.11.14): verificar el plano; estudio de impacto desde 2.500 m²"
+      u13_reconversion_i1: "lote de I1 de 5.000 a 10.000 m²: urbanización U13 con multifamiliar, cesión de 8 a 12%, estudio de impacto, factibilidad de servicios y estudio de toxicidad del suelo (C.O.U. 7.11.13)"
+      factibilidad_cloacal_4312: "más de 15 unidades: factibilidad de AySA; si es negativa, FOT 1,2 (1,4 en torre) y la mitad de los premios salvo planta de tratamiento (C.O.U. 4.3.4.12-13)"
       frentista_via_rapida: ""
       lindero_zona_c_o_i: "lindero a zona comercial o industrial"
       borde_de_zona: "posible predio en dos zonas: verificar plano (en Vicente López se aplicaron indicadores de la zona más densa a todo el lote)"
@@ -63,6 +88,21 @@ portales:
 
 incremental:                       # como CABA, Tigre y San Fernando: primera descarga en tandas
   activo: true
+
+# Fase 6: parcela catastral (padrón ARBA 110), calculadora del C.O.U. y englobamiento, apagados hasta la primera corrida
+parcela:                           # Fase 6 (Gonzalo, 01/12/2026, PLAN_FASE6_VICENTE_LOPEZ.md): apagada hasta la primera corrida
+  activo: false
+  padron: vicente_lopez            # data/padron/vicente_lopez_*.json.gz (tools/fase6_padron.py --partido 110)
+  departamento_georef: Vicente López
+  calculadora: false
+  calculadora_tipo: pba            # src/calculadora_pba.py
+  calculadora_reglas: municipios/vicente_lopez/calculadora.yaml
+  corredor_frentista: [C1A, C1B, C2, C3, C5, T3L, Rm1, Rm2]   # 5.3.1.1: zonas delimitadas por "acera"
+englobamiento:                     # #8: normal (4.3.8.5: premios sobre el lote unificado)
+  activo: false
+  ph_archivo: ""
+ranking:
+  activo: false
 
 sheet:
   id: ""
