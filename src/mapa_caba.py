@@ -321,7 +321,7 @@ TEMPLATE = r"""<!doctype html>
         <div class="legend-lab" style="justify-content:flex-start;gap:4px"><span id="leg2-a"></span></div>
         <div class="legend" id="leg2" style="margin-top:2px"></div>
         <div class="legend-lab ticks" id="leg2-ticks"></div>
-        <div class="legend-note">Gris: sin edificabilidad en el Código Urbanístico. Estimación con la envolvente del CU: planta de Ciudad 3D donde ya se consultó; si no, frente × fondo edificable de la manzana (calibrado con Ciudad 3D). Sin Ciudad 3D, 6 de cada 10 caen a ±20% de lo que daría la corrida. Los m² de cada aviso son los de la corrida.</div>
+        <div class="legend-note">Gris: sin dato de altura en el Código Urbanístico (distritos APH, U, RUA, UP y otros con reglas propias). No quiere decir que no se pueda construir: ver Ciudad 3D. Estimación con la envolvente del CU: planta de Ciudad 3D donde ya se consultó; si no, frente × fondo edificable de la manzana (calibrado con Ciudad 3D). Sin Ciudad 3D, 6 de cada 10 caen a ±20% de lo que daría la corrida. Los m² de cada aviso son los de la corrida.</div>
       </div>
       <label><input type="checkbox" id="t-outline" checked> Contorno de parcelas</label>
       <label><input type="checkbox" id="t-labels" checked> Nombres de calles</label>
@@ -555,9 +555,9 @@ function openParcel(i, lngLat) {
     <table>${row("Superficie", fmt(p[1]) + " m²")}
     ${row("Frente", p[7] ? fmt(p[7], 1) + " m" + (p[8] ? " (catastro)" : " (estimado con la manzana)") : null)}
     ${row("Distrito", esc(DATA.parcelas.distritos[p[10]]))}
-    ${row("Altura", p[3] ? fmt(p[3], 1) + " m unidad" + (p[4] && p[4] > p[3] + 0.5 ? " · plano límite " + fmt(p[4], 1) + " m" : "") : (p[4] ? "plano límite " + fmt(p[4], 1) + " m" : "sin unidad de edificabilidad"))}
+    ${row("Altura", p[3] ? fmt(p[3], 1) + " m unidad" + (p[4] && p[4] > p[3] + 0.5 ? " · plano límite " + fmt(p[4], 1) + " m" : "") : (p[4] ? "plano límite " + fmt(p[4], 1) + " m" : "sin dato (ver Ciudad 3D)"))}
     ${row("Planta", p[5] ? fmt(p[5]) + " m² " + (p[6] ? "(Ciudad 3D)" : "(estimada: frente × fondo de la manzana)") : null)}
-    ${row("m² construibles", p[2] != null ? "≈ " + fmt(p[2]) : "sin edificabilidad")}
+    ${row("m² construibles", p[2] != null ? "≈ " + fmt(p[2]) : "sin dato (ver Ciudad 3D)")}
     ${row("m² ÷ superficie", p[2] && p[1] ? fmt(p[2] / p[1], 2) : null)}
     ${row("Incidencia 6062", p[11] ? fmt(p[11]) + " UVA/m²" : null)}
     ${row("Restricción", restr)}</table>
