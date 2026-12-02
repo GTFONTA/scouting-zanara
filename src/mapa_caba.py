@@ -385,6 +385,7 @@ for (const [v, t] of RESULTS) $("results").insertAdjacentHTML("beforeend",
 const HAD_HASH = /^#\d/.test(location.hash);
 const map = new maplibregl.Map({
   container: "map", maxZoom: 21, hash: true,
+  ...(HAD_HASH ? {} : {bounds: bounds(), fitBoundsOptions: {padding: {top:40, bottom:40, left:340, right:40}}}),
   style: {version: 8, sources: {
       sat: {type:"raster", tileSize:256, maxzoom:19, attribution:"Imagen © Esri, Maxar, Earthstar Geographics",
             tiles:["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"]},

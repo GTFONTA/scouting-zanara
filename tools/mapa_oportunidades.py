@@ -4,6 +4,7 @@ Usage:
     python tools/mapa_oportunidades.py                      # última corrida semanal (runs/AAAA-MM-DD_HHMM)
     python tools/mapa_oportunidades.py runs/2026-11-30_1030
     python tools/mapa_oportunidades.py runs/2026-11-30_1030 --copiar    # además, la copia fechada de mapa.copiar_a
+    python tools/mapa_oportunidades.py --municipio tigre    # Tigre (o san_fernando): última de runs/tigre/
     python tools/mapa_oportunidades.py --municipio caba     # CABA (src/mapa_caba.py): última de runs/caba/
     python tools/mapa_oportunidades.py --municipio caba runs/caba/2026-11-27_0400
 Output: runs/<corrida>/Mapa de oportunidades - <Municipio>.html
@@ -28,7 +29,7 @@ def main() -> None:
     args = [a for a in argv if not a.startswith("--")]
     cfg = load_config(municipio)
     mod = mapa_caba if cfg["municipio"].get("motor") == "caba" else mapa
-    run = Path(args[0]) if args else mod.latest_run()
+    run = Path(args[0]) if args else (mod.latest_run() if mod is mapa_caba else mapa.latest_run(cfg["municipio"]["slug"]))
     if run is None:
         sys.exit("no hay corridas con resultado.csv")
     if not run.is_absolute():
