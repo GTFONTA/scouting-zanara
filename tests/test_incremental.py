@@ -107,5 +107,62 @@ def test_block_keeps_progress_and_is_a_failure(setup):
     assert len(ids) == 270 and not h.errors
 
 
+class _Resp:
+    def __init__(self, code, text, url="", history=()):
+        self.status_code, self.text, self.url, self.history = code, text, url, list(history)
+
+
+@pytest.mark.parametrize("resp, expected", [
+    (_Resp(200, "<h1>Este aviso ya no está publicado</h1><p>Fue finalizado por el anunciante</p>"), "finalizado"),
+    (_Resp(410, "gone"), "finalizado"),
+    (_Resp(200, "<html>... clasificado ... 60250503 ...</html>", url="https://x/ficha-60250503.html"), "publicado"),
+    (_Resp(200, "<html>resultados</html>", url="https://x/galpones.html", history=[1]), "finalizado"),
+    (_Resp(500, "error"), "desconocido"),
+    (_Resp(200, "<html>otra cosa</html>"), "desconocido"),
+])
+def test_posting_status(monkeypatch, resp, expected):
+    """CABA error #12 (Gonzalo, 01/12/2026): Zonaprop's page for a finished listing; anything unclear keeps it."""
+    monkeypatch.setattr(fetch.requests.Session, "get", lambda self, url, **kw: resp)
+    assert fetch._posting_status(fetch.requests.Session(), "https://x/ficha-60250503.html", "60250503") == expected
+
+
+def test_posting_status_block_raises(monkeypatch):
+    monkeypatch.setattr(fetch.requests.Session, "get", lambda self, url, **kw: _Resp(403, "Just a moment"))
+    with pytest.raises(fetch.BlockedError):
+        fetch._posting_status(fetch.requests.Session(), "https://x/a-1.html", "1")
+
+
+def test_hits_are_rechecked_and_finished_ones_leave_the_stock(setup, monkeypatch):
+    """CABA error #12: the last real run's hits are rechecked (opportunities first, the longest unseen first); a
+    finished one leaves the stock, a published one is marked verificado; reprocess folders don't count."""
+    cfg, portal, tmp = setup
+    runs = tmp / "runs"
+    run_dir = runs / "2026-12-08_0000"
+    for d, rows in {"2026-12-01_0000": [("zonaprop-1", "oportunidad", ""), ("zonaprop-2", "casi", ""),
+                                        ("mercadolibre-MLA9", "gran_predio", "https://www.zonaprop.com.ar/x-3.html"),
+                                        ("zonaprop-4", "oportunidad", ""), ("zonaprop-5", "oportunidad", "")],
+                    "2026-12-01_0000_reproceso": [("zonaprop-6", "oportunidad", "")]}.items():
+        (runs / d).mkdir(parents=True)
+        (runs / d / "resultado.csv").write_text("id,resultado,url,otros_links\n" + "".join(
+            f"{i},{res},,{links}\n" for i, res, links in rows), encoding="utf-8")
+    run_dir.mkdir()
+    stock = {str(i): {"item": {"postingId": str(i), "url": f"/x-{i}.html", "title": f"aviso {i}"},
+                      "visto": v} for i, v in [(1, "2026-11-20"), (2, "2026-11-20"), (3, "2026-11-20"),
+                                               (4, "2026-11-25"), (5, "2026-12-05"), (6, "2026-11-20")]}
+    rc = {"fichas_por_corrida": 15, "resultados": ["oportunidad", "gran_predio"], "dias_min": 6}
+    todo = fetch.hits_to_recheck(run_dir, stock, rc, "2026-12-08")
+    assert todo == ["1", "4", "3"]          # 2 is casi, 5 seen 3 days ago, 6 only in a reprocess folder
+
+    answers = {"1": "finalizado", "4": "publicado", "3": "desconocido"}
+    monkeypatch.setattr(fetch, "_posting_status", lambda s, url, pid: answers[pid])
+    monkeypatch.setattr(fetch.time, "sleep", lambda s: None)
+    state, health = {"stock": stock}, fetch.PortalHealth("zonaprop")
+    crawler = fetch._Crawler(cfg["portales"]["zonaprop"], health)
+    assert fetch.recheck(crawler, state, todo, "2026-12-08", health) == ["1"]
+    assert "1" not in stock and stock["4"]["verificado"] == "2026-12-08" and "verificado" not in stock["3"]
+    assert state["bajas_rechequeo"][0]["id"] == "1" and health.pages_ok == 3 and not health.errors
+    assert fetch.hits_to_recheck(run_dir, stock, rc, "2026-12-08") == ["3"]      # 4 was just checked
+
+
 def test_san_isidro_stays_on_full_download():
     assert load_config()["incremental"]["activo"] is False

@@ -111,6 +111,13 @@ class _Crawler:
         """A Zonaprop results page: (postings, paging)."""
         return _zonaprop_page(self.html(url))
 
+    def status(self, url: str, pid: str) -> str:
+        """Whether a Zonaprop listing is still published (its detail page counts as one page of the budget)."""
+        time.sleep(self.cfg["pausa_entre_paginas_s"] + random.uniform(0, self.cfg["pausa_entre_paginas_s"]))
+        out = _posting_status(self.session, url, pid)
+        self.health.pages_ok += 1
+        return out
+
     def pages(self, url: str, first: tuple[list[dict], dict] | None = None) -> tuple[list[dict], dict]:
         """All pages of one search (only valid when it has <= max_paginas_por_busqueda pages)."""
         postings, paging = first or self.page(url)
@@ -119,6 +126,30 @@ class _Crawler:
             out.extend(self.page(_page_url(url, n))[0])
         return out, paging
 
+
+# Zonaprop's page for a finished listing (Gonzalo, 01/12/2026): "Este aviso ya no está publicado / Fue finalizado
+# por el anunciante", at the same URL
+GONE = re.compile(r"ya no est(?:á|a|&aacute;|\\u00e1) publicad[oa]|fue finalizado por|aviso finalizado", re.I)
+
+
+def _posting_status(session: requests.Session, url: str, pid: str) -> str:
+    """'publicado' | 'finalizado' | 'desconocido' for one detail page; one request, no retries. A block raises
+    BlockedError. Only a page that clearly says so (or a 404/410, or a redirect away from the listing) is
+    'finalizado': anything unclear is 'desconocido' and the listing stays."""
+    try:
+        r = session.get(url, headers=HEADERS, timeout=45)
+    except requests.RequestException:
+        return "desconocido"
+    text = r.text or ""
+    if r.status_code in (403, 429) or any(m in text[:5000] for m in BLOCK_MARKERS):
+        raise BlockedError(f"{url}: HTTP {r.status_code} (bloqueo)")
+    if r.status_code in (404, 410) or GONE.search(text):
+        return "finalizado"
+    if r.status_code == 200 and getattr(r, "history", None) and pid not in (getattr(r, "url", "") or ""):
+        return "finalizado"                       # sent to a search page: the listing is gone
+    if r.status_code == 200 and pid in text:
+        return "publicado"
+    return "desconocido"
 
 def _search(crawler: _Crawler, url: str, max_pages: int) -> tuple[list[dict], int]:
     """Zonaprop challenges page >= 10 of any search, so each request list can only reach ~270 listings.
@@ -409,6 +440,68 @@ def _slice(crawler: _Crawler, url: str, floor: float | None, max_pages: int) -> 
     return chunk, new_floor, total
 
 
+_RUN_DIR = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{4}$")           # real runs; reprocesses have a suffix
+_ZP_ID = re.compile(r"zonaprop\.com\.ar/\S*?-(\d+)\.html")
+
+
+def hits_to_recheck(run_dir: Path, stock: dict, rc: dict, today: str) -> list[str]:
+    """postingIds of the last real run's hits (rc['resultados'], in that order of priority) still in the stock and not
+    seen nor checked in the last rc['dias_min'] days, the longest unseen first (CABA error #12, Gonzalo 01/12/2026).
+    A hit whose row is another portal's publication counts through its Zonaprop link (otros_links)."""
+    import csv
+    from datetime import timedelta
+    prev = sorted(d for d in run_dir.parent.iterdir() if d.is_dir() and d != run_dir and _RUN_DIR.match(d.name)
+                  and (d / "resultado.csv").exists()) if run_dir.parent.exists() else []
+    if not prev:
+        return []
+    rank = {res: i for i, res in enumerate(rc.get("resultados") or ["oportunidad", "gran_predio"])}
+    found: dict[str, int] = {}
+    with open(prev[-1] / "resultado.csv", encoding="utf-8-sig", newline="") as fh:
+        for r in csv.DictReader(fh):
+            if r.get("resultado") not in rank:
+                continue
+            ids = [r["id"].split("-", 1)[1]] if (r.get("id") or "").startswith("zonaprop-") else []
+            ids += _ZP_ID.findall(f"{r.get('url') or ''} {r.get('otros_links') or ''}")
+            for pid in ids:
+                if pid in stock:
+                    found[pid] = min(found.get(pid, 99), rank[r["resultado"]])
+    limit = (_date.fromisoformat(today) - timedelta(days=rc.get("dias_min", 6))).isoformat()
+
+    def last(pid):
+        return max(stock[pid].get("visto") or "", stock[pid].get("verificado") or "")
+    return sorted((p for p in found if last(p) <= limit), key=lambda p: (found[p], last(p)))
+
+
+def recheck(crawler: _Crawler, state: dict, pids: list[str], today: str, health: PortalHealth) -> list[str]:
+    """Open each hit's detail page: a finished listing leaves the stock (and so the run, the mail and the map); a
+    published one gets verificado = today. Returns the ids dropped. A block stops it (BlockedError goes up)."""
+    stock, gone, unknown = state["stock"], [], 0
+    for pid in pids:
+        item = stock[pid]["item"]
+        if not item.get("url"):
+            continue
+        st = crawler.status("https://www.zonaprop.com.ar" + item["url"], pid)
+        if st == "finalizado":
+            gone.append(pid)
+            state.setdefault("bajas_rechequeo", []).append(
+                {"id": pid, "fecha": today, "titulo": item.get("title") or "", "url": item["url"]})
+            del stock[pid]
+        elif st == "publicado":
+            stock[pid]["verificado"] = today
+        else:
+            unknown += 1
+    print(f"  rechequeo de hits: {len(pids)} fichas, {len(gone)} finalizados, {unknown} sin interpretar")
+    if pids and unknown == len(pids):
+        health.errors.append(f"rechequeo de hits: no se pudo interpretar ninguna de las {len(pids)} fichas "
+                             f"(¿cambió el formato de la página?)")
+    elif unknown:
+        health.warnings.append(f"rechequeo de hits: {unknown} de {len(pids)} fichas sin interpretar")
+    if gone:
+        health.warnings.append(f"rechequeo de hits: {len(gone)} de {len(pids)} ya no están publicados y salen del "
+                               f"mapa: " + ", ".join(gone))
+    return gone
+
+
 def fetch_zonaprop_incremental(cfg: dict, run_dir: Path) -> tuple[list[dict], PortalHealth]:
     p, inc, prod = cfg["portales"]["zonaprop"], cfg["incremental"], cfg["productos"]
     health = PortalHealth("zonaprop")
@@ -452,6 +545,15 @@ def fetch_zonaprop_incremental(cfg: dict, run_dir: Path) -> tuple[list[dict], Po
                     break
             print(f"  novedades {url.rsplit('/', 1)[-1]}: {new} avisos nuevos")
             save_state(file, state)
+
+        # 1b. recheck the last run's hits: a finished listing would otherwise stay until its search is swept again
+        # (~6 weekly runs in CABA). CABA error #12, Gonzalo 01/12/2026
+        rc = inc.get("rechequeo") or {}
+        if rc.get("fichas_por_corrida") and left() > 0:
+            todo = hits_to_recheck(run_dir, stock, rc, today)[:min(rc["fichas_por_corrida"], left())]
+            if todo:
+                recheck(crawler, state, todo, today, health)
+                save_state(file, state)
 
         # 2. sweep, search by search, slice by slice, while a whole slice still fits in the budget
         turn = state.get("turno", 0) % len(urls)

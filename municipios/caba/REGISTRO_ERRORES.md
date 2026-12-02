@@ -80,3 +80,48 @@ Ajustes que salieron de la revisión:
 - **Otra publicación del mismo inmueble** (`share_surface`, común a todos): si una publicación corrigió su superficie desde el texto y otra del mismo inmueble (mismo precio, mismo lugar, y su superficie igual a la original de la corregida) no tiene texto para corregirse, toma el lote corregido. Ejemplo en San Isidro: el "Galpón - Beccar" de Mercado Libre, sin descripción, decía 1783 m² y toma los 1084 m² de Zonaprop.
 - **Varios lotes con el texto pegado**: "san isidrolote N° 11 y 12" y "opción de comprar por separado" cuentan como varios lotes (Lomas Jockey, 1705 m²).
 - La regla del catastro no mira las calles transversales ("Cabrera 3959. Entre Gascón y…" no está sobre Gascón) y no se aplica si la superficie ya se corrigió al lote desde el texto.
+
+## Error #11 (Gonzalo, 01/12/2026): parcelas en propiedad horizontal sumadas al lote
+
+Desde este error, cada uno lleva su estado en los otros municipios (ver "Pendientes para otros municipios" al final).
+
+| # | Aviso | Qué dice el motor | Qué es en realidad | Causa |
+|---|---|---|---|---|
+| 11 | [Venta Terreno en calle Sarmiento entre Rodríguez Peña y Montevideo. Anteproyecto](https://terreno.mercadolibre.com.ar/MLA-3924405992-venta-terreno-en-calle-sarmiento-entre-rodriguez-pena-y-montevideo-anteproyecto-_JM) (mercadolibre-MLA3924405992), cargado como "Montevideo al 1600" | Casi multifamiliar: 2.000 m² emparejados con 007-022-001A + 007-022-031 (2.270 m²), 8.381 m² construibles, incidencia 77,6 | Las dos parcelas son edificios en **propiedad horizontal**: Guido 1612 (PB+21, 77 UF; es la del pin) y Montevideo 1562 (PB+13, 444 UF). No se le compran a un solo dueño, y un terreno no puede ser ninguna de las dos | El emparejamiento de CABA sumaba vecinas sin mirar si estaban en PH, aunque el catastro de la Ciudad lo trae (`propiedad_horizontal`, `pisos_sobre_rasante`, `unidades_funcionales`). La regla del 28/11 (lindero solo si es de un solo dueño: lote, casa, galpón, local o edificio indiviso) estaba solo en el englobamiento de San Isidro |
+
+Además: el mismo aviso está en Zonaprop (zonaprop-57114489) con **255 m²** y el mismo precio, y el pin de los dos portales cae en Guido y Montevideo, no sobre Sarmiento (el título dice Sarmiento entre Rodríguez Peña y Montevideo, a ~1 km). Los 2.000 m² de Mercado Libre no son el lote. Queda anotado para un próximo arreglo: dos publicaciones del mismo inmueble con superficies muy distintas, y la dirección del título que contradice la del aviso.
+
+**Corrección (motor de CABA, `src/motor_caba.py`, función `in_ph`):** una parcela que el catastro de la Ciudad marca en PH (`propiedad_horizontal = Si`, AGIP 2008):
+- nunca entra en una suma de parcelas ni se toma como "la vecina" donde cayó mal el pin (alerta `vecinas_en_PH`). Si la del pin es PH, tampoco se suma con nada;
+- si es la parcela del aviso (coincide en superficie), se queda como su parcela pero va como mucho a casi (alerta `parcela_en_PH`, vía "parcela en propiedad horizontal, PB+n, N UF"). No se descarta, porque el dato es de 2008, y en PH chicos el aviso puede ser una sola unidad (incidencia falsa) o el lote entero;
+- la regla de la superficie cubierta del catastro (#10) sigue valiendo en parcelas en PH: "Mario Bravo 300" (356 m² cubiertos sobre 154 de lote, PB+1 con 6 UF) mantiene el lote de 154.
+
+**Reproceso de la corrida del 27/11 04:00** (`runs/caba/2026-11-27_0400_ph/`):
+
+| | Antes | Ahora |
+|---|---|---|
+| Oportunidades | 120 | 78 |
+| Casi | 712 | 810 |
+| Gran predio | 238 | 241 |
+
+- 37 oportunidades pasan a casi: 18 porque su parcela era una vecina o una suma con PH y ya no empareja; 16 porque su propia parcela está en PH (8 PH chicos de PB+1 a PB+3, y 8 edificios de PB+9 a PB+27); 3 por otros motivos.
+- 52 descartados pasan a casi y 4 a gran predio. Antes se descartaban porque se calculaban sobre una vecina o una suma con PH. Ahora quedan sin emparejar, y sin parcela el motor calcula sin frente (eficiencia 0,85, sin basamento) y da más m². Es el comportamiento que ya tenían los avisos sin emparejar; queda para revisar si ese cálculo es demasiado generoso.
+- El aviso del #11 queda como casi, "parcela sin emparejar", con las dos alertas de PH.
+
+## Error #12 (Gonzalo, 01/12/2026): avisos finalizados que siguen en el mapa
+
+- **Qué vio Gonzalo:** varios hits del mapa ya no están publicados. Por ejemplo, el [galpón de Cabrera 3959](https://www.zonaprop.com.ar/propiedades/clasificado/veclbgin-palermo:-galpon-562-m-sup2--con-entrada-para-camiones-60250503.html) (zonaprop-60250503): "Este aviso ya no está publicado. Fue finalizado por el anunciante".
+- **Causa:** no hay un rechequeo de avisos. En CABA, Zonaprop se baja de forma incremental (`fetch_zonaprop_incremental`), y un aviso solo se da de baja cuando su búsqueda termina un barrido completo y el aviso no apareció. Con 45 páginas por corrida, un barrido completo de las 4 búsquedas son ~250 páginas, unas 6 corridas; en la rotación semanal, ~6 semanas. Además, CABA no corre desde el 27/11, porque la primera descarga de Tigre y San Fernando tiene prioridad en la agenda. El galpón se vio por última vez el 20/11, y la búsqueda de galpones no se volvió a recorrer desde entonces. Mercado Libre se baja completo en cada corrida, así que ahí las bajas desaparecen solas. El mapa es una foto de la última corrida (27/11).
+- **Edad de los hits del mapa** (corrida del 27/11, con el arreglo del #11), según la última vez que se vio cada aviso de Zonaprop en el stock: oportunidades, 62 de Zonaprop (5 vistos por última vez el 19–20/11, el resto entre el 24 y el 27/11); grandes predios, 154 (48 del 19–20/11); casi, 523 (125 del 19–20/11).
+- **Arreglo (Gonzalo eligió solo el rechequeo, sin cambios en el mapa):** cada corrida de CABA, después de las novedades, abre la ficha de hasta 15 hits de Zonaprop de la última corrida real: oportunidades primero, después grandes predios, y dentro de cada grupo el que hace más que no se ve. Saltea los vistos o chequeados en los últimos 6 días. Las fichas salen de las 45 páginas de la corrida. Un aviso finalizado sale del stock y, por lo tanto, de la corrida, del mail y del mapa. Solo se da de baja si la página lo dice claramente ("ya no está publicado", "fue finalizado por") o con un 404/410; lo dudoso queda. `incremental.rechequeo` en `municipio.yaml`; `hits_to_recheck` y `recheck` en `src/fetch.py`; tests en `tests/test_incremental.py`.
+- **Simulación con los datos del 27/11** (sin consultar el portal): 381 hits candidatos. El galpón de Cabrera 3959 entra en el puesto 13 de la primera tanda. Con 15 por corrida, las oportunidades de Zonaprop (~60) quedan rechequeadas en unas 4 corridas; los grandes predios tardan más.
+- **A confirmar en la primera corrida real:** el formato de la ficha finalizada salió de la captura (texto en la misma URL). Si Zonaprop respondiera distinto, las fichas quedan "sin interpretar" y no se da de baja nada; si no se interpreta ninguna, es falla en el mail.
+- **Es general o propio de CABA:** el mecanismo incremental es común (`src/fetch.py`). Lo usan CABA y Tigre (`data/incremental_zonaprop_tigre.json.gz`). San Isidro baja todo cada semana, así que ahí un aviso finalizado dura como mucho una semana.
+
+## Pendientes para otros municipios
+
+| Error | San Isidro | Tigre | San Fernando | Vicente López |
+|---|---|---|---|---|
+| #11 PH sumados al lote | **Revisar.** El englobamiento ya excluye PH (subparcelas de ARBA, OpenStreetMap y avisos de PH; `data/ph_san_isidro.json`). Pero el emparejamiento de la Fase 4 (`src/catastro.py`, hasta 3 linderas a ≤ 10 m del pin con ±3%) y el del padrón (`src/padron.py`) suman linderas sin mirar si son PH. Tampoco se marca cuando la parcela del aviso es PH | **Revisar.** Mismo código que San Isidro, y sin `data/ph_tigre.json` | **Revisar.** Igual que Tigre | **Revisar.** Igual que Tigre (padrón recién bajado) |
+| #11 bis: dos publicaciones del mismo inmueble con superficies muy distintas (2.000 y 255 m²), y la dirección del título que contradice la del aviso | Revisar | Revisar | Revisar | Revisar |
+| #12 avisos finalizados que siguen en el mapa (arreglado en CABA con `incremental.rechequeo`) | No aplica en la práctica: descarga completa semanal (como mucho una semana de atraso) | **Aplica**: Zonaprop incremental, igual que CABA; alcanza con copiar el bloque `rechequeo` a su `municipio.yaml` | **Aplica**: también incremental; igual que Tigre | Revisar: todavía no tiene corridas (la carpeta del municipio está en otra rama) |

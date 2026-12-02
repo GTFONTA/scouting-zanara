@@ -212,6 +212,17 @@ def _f(v) -> float:
         return 0.0
 
 
+def in_ph(q: dict | None) -> str:
+    """'PB+13, 444 UF' when the catastro says parcel q is in propiedad horizontal (AGIP), else ''. Such a parcel
+    can't be bought from a single owner: never part of a listing's lot (CABA error #11, Gonzalo 01/12/2026: a
+    'terreno' summed with a 13-floor building; rule of 28/11/2026: only a lote, casa, galpón, local or an
+    undivided building)."""
+    if not q or (q.get("propiedad_horizontal") or "").strip().lower() != "si":
+        return ""
+    floors, uf = int(_f(q.get("pisos_sobre_rasante"))), int(_f(q.get("unidades_funcionales")))
+    return ", ".join(x for x in (f"PB+{floors}" if floors else "", f"{uf} UF" if uf else "") if x) or "PH"
+
+
 def listed_covered(r: dict, q: dict, s: float, k: dict) -> bool:
     """The listing's surface is the covered area of catastro parcel q (CABA error #10, Gonzalo 24/11/2026: "Casa
     en Palermo Soho" with 365 m2 tot. / 345 cub. on a 200 m2 lot whose catastro covered area is 354): q's covered
@@ -295,6 +306,9 @@ def evaluate(r: dict, c3d: Ciudad3D, cfg: dict, mep: float | None, try_match: bo
             pending = True                          # query cap or outage: tried again in the next run (cache)
             if "tope de consultas" not in str(ex):
                 c3d.errors.append(f"{r['id']}: {ex}")
+        if r.get("vecinas_en_ph"):
+            r["alertas"].append("vecinas_en_PH (no se suman ni se toman como el lote: "
+                                f"{'; '.join(r.pop('vecinas_en_ph'))})")
         if group and group["tipo"] == "vecina":      # the pin fell on the next parcel: that one is the listing's
             p, e, sup_cat = group["parcelas"][0]
             if group.get("cubierta"):                # ... and the listing's surface was its covered area
@@ -314,8 +328,9 @@ def evaluate(r: dict, c3d: Ciudad3D, cfg: dict, mep: float | None, try_match: bo
             r["alertas"].append(f"parcela_del_pin_no_coincide (catastro {sup_cat:.0f} m2): vecinas sin consultar "
                                 f"por el tope de consultas, se reintenta en la próxima corrida; como mucho casi")
         else:
-            r["alertas"].append(f"parcela_del_pin_no_coincide (catastro {sup_cat:.0f} m2, ninguna vecina suma la "
-                                f"superficie del aviso): como mucho casi")
+            ph_pin = f", edificio en PH {in_ph(p)}" if in_ph(p) else ""
+            r["alertas"].append(f"parcela_del_pin_no_coincide (catastro {sup_cat:.0f} m2{ph_pin}, ninguna vecina suma "
+                                f"la superficie del aviso): como mucho casi")
     matched = r["parcela_coincide"] or bool(group)
     fot = e.get("fot") or {}
     options = {"medianera": _f(fot.get("fot_medianera")), "semi libre": _f(fot.get("fot_semi_libre")),
@@ -423,8 +438,15 @@ def evaluate(r: dict, c3d: Ciudad3D, cfg: dict, mep: float | None, try_match: bo
     if loose:
         r["alertas"].append("suma_de_parcelas_sin_mencion (el aviso no dice que sean varios lotes: la superficie "
                             "puede ser construible o cubierta; como mucho casi)")
+    # CABA error #11 (01/12/2026): the listing's parcel in PH can't be bought from a single owner (or the listing is
+    # one unit of it: a PH on a big lot gives a false low incidence). Kept as casi: AGIP's data is from 2008.
+    ph = in_ph(p) if matched else ""
+    if ph:
+        r["alertas"].append(f"parcela_en_PH ({p.get('direccion', '')}: {ph} según el catastro, AGIP 2008; no se "
+                            f"le compra a un solo dueño: como mucho casi)")
     doubt = "parcela sin emparejar" if not matched else \
         "suma de parcelas sin mención de varios lotes" if loose else \
+        f"parcela en propiedad horizontal, {ph}" if ph else \
         f"distrito especial {r['distrito_cpu']} sin FOT: reglas propias" if special and not r["fot_usado"] else ""
     if doubt and r["resultado"] == "oportunidad":
         r["resultado"], r["via"] = "casi", f"multifamiliar ({doubt})"
@@ -456,6 +478,10 @@ def match_parcels(p: dict, e: dict, s: float, c3d: Ciudad3D, k: dict, front: flo
         if len(seen) > k.get("vecinas_max", 6) + 1:
             break
         q = c3d.parcel_by_smp(smp)
+        if q and in_ph(q):          # CABA error #11: a neighbour in PH is never the listing's lot nor part of it
+            if r is not None:
+                r.setdefault("vecinas_en_ph", []).append(f"{q.get('smp') or smp} ({in_ph(q)})")
+            continue
         if q and _f(q.get("superficie_total")) and (q.get("smp") or smp).upper() not in {x["smp"].upper() for x, _ in neigh}:
             neigh.append((q, _f(q["superficie_total"])))
 
@@ -474,6 +500,8 @@ def match_parcels(p: dict, e: dict, s: float, c3d: Ciudad3D, k: dict, front: flo
     if single:
         _, q, sq = min(single, key=lambda t: t[0])
         return {"tipo": "vecina", "parcelas": [(q, c3d.buildable(q["smp"]), sq)], "superficie": sq}
+    if in_ph(p):                    # the pin's parcel is a building in PH: it can't go into a sum of lots
+        return None
     combos = [((q,), sq) for q, sq in neigh] + \
         [((a, b), sa + sb) for i, (a, sa) in enumerate(neigh) for b, sb in neigh[i + 1:]]
     combos = [(abs(sup0 + extra - s), qs, sup0 + extra) for qs, extra in combos

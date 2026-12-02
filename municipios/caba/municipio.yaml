@@ -81,6 +81,12 @@ portales:
 incremental:                       # medido el 16/11: Zonaprop 251 páginas, Mercado Libre 92 (Gonzalo: incremental).
   # Primera descarga: dos tandas por noche (23:00 y 3:00), martes a jueves de la semana del 16/11.
   activo: true
+  rechequeo:                       # error #12 (Gonzalo, 01/12/2026): un aviso finalizado seguía en el mapa hasta que
+                                   # se volvía a barrer su búsqueda (~6 corridas). Cada corrida, después de las
+                                   # novedades, abre la ficha de los hits de la corrida anterior; los finalizados salen
+    fichas_por_corrida: 15         # del stock. Salen de las 45 páginas de la corrida, no se suman
+    resultados: [oportunidad, gran_predio]   # en este orden; dentro, el que hace más que no se ve
+    dias_min: 6                    # no reabre un hit visto o chequeado en los últimos 6 días
 
 productos:
   comparables:                    # CABA no usa la vía loteo: sin búsquedas de lotes chicos

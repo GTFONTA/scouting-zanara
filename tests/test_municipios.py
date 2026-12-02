@@ -389,6 +389,47 @@ def test_caba_match_ignores_repeated_smp_and_checks_the_front(caba):
     assert motor_caba.match_parcels(pin, e, 1570, fake, k, front=8) is None         # 37 m of front for an 8 m lot
 
 
+def test_caba_parcels_in_ph_are_never_part_of_the_lot(caba):
+    """CABA error #11 (Gonzalo, 01/12/2026): 'Montevideo al 1600', a 2.000 m2 terreno summed as Guido 1612 (PB+21,
+    77 UF) + Montevideo 1562 (PB+13, 444 UF). A parcel in propiedad horizontal can't be bought from one owner."""
+    k = caba["caba"]
+    pin = {"smp": "A", "superficie_total": "890", "smp_anterior": "B", "smp_siguiente": "C"}
+    e = {"parcelas_linderas": {"smp_linderas": []}}
+    tower = {"smp": "B", "superficie_total": "1380", "propiedad_horizontal": "Si", "pisos_sobre_rasante": "13",
+             "unidades_funcionales": "444"}
+    house = {"smp": "C", "superficie_total": "420", "propiedad_horizontal": "No"}
+    assert motor_caba.in_ph(tower) == "PB+13, 444 UF" and not motor_caba.in_ph(house)
+    r = {}
+    assert motor_caba.match_parcels(pin, e, 2270, _FakeC3D({"B": tower, "C": house}, {}), k, None, r) is None
+    assert r["vecinas_en_ph"] == ["B (PB+13, 444 UF)"]
+    assert motor_caba.match_parcels(pin, e, 1310, _FakeC3D({"B": tower, "C": house}, {}), k)["tipo"] == "varias"
+    # the pin on a building in PH: no sum with it, but a single-owner neighbour can still be the lot
+    pin_ph = {**pin, "propiedad_horizontal": "Si", "pisos_sobre_rasante": "21", "unidades_funcionales": "77"}
+    assert motor_caba.match_parcels(pin_ph, e, 1310, _FakeC3D({"B": tower, "C": house}, {}), k) is None
+    m = motor_caba.match_parcels(pin_ph, e, 420, _FakeC3D({"B": tower, "C": house}, {}), k)
+    assert m["tipo"] == "vecina" and m["parcelas"][0][0]["smp"] == "C"
+
+
+def test_caba_pin_on_a_ph_building_is_at_most_casi(monkeypatch, caba):
+    """CABA error #11: the pin's parcel matches the surface but is in PH -> kept as the lot, at most casi."""
+    ph = dict(PARCEL, propiedad_horizontal="Si", pisos_sobre_rasante="9", unidades_funcionales="40",
+              smp_anterior="", smp_siguiente="")
+    monkeypatch.setattr(motor_caba.Ciudad3D, "parcel", lambda self, lat, lon: ph)
+    monkeypatch.setattr(motor_caba.Ciudad3D, "parcel_by_smp", lambda self, smp: None)
+    r = motor_caba.process({"zonaprop": _zonaprop_items([(-34.5600, -58.4620, 617, 1500000)])}, caba, [])[0]
+    assert r["parcela_coincide"] and r["resultado"] == "casi" and "propiedad horizontal" in r["via"]
+    assert "parcela_en_PH" in r["alertas"] and "PB+9, 40 UF" in r["alertas"]
+
+
+def test_caba_covered_area_rule_still_works_on_a_ph_parcel(caba):
+    """Mario Bravo 294 (PB+1, 6 UF): the listing's 356 m2 are the catastro's 355 covered on a 154 m2 lot. The surface
+    correction holds even if the parcel is in PH (found reprocessing error #11)."""
+    r = {"direccion": "Mario Bravo 300", "superficie_cubierta_m2": 356}
+    pin = {"direccion": "BRAVO, MARIO 294", "superficie_total": "154", "superficie_cubierta": "355",
+           "propiedad_horizontal": "Si", "pisos_sobre_rasante": "1", "unidades_funcionales": "6"}
+    assert motor_caba.listed_covered(r, pin, 356, caba["caba"])
+
+
 def test_caba_listed_surface_is_the_catastro_covered_area(caba):
     """CABA error #10 (24/11/2026): 'Casa en Palermo Soho', 365 m2 tot. / 345 cub. on Cabrera 5246, a 200 m2 lot with
     354 m2 covered in the catastro. The listing's surface is the covered area: the lot is the catastro's, never the
