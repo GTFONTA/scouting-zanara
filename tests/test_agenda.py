@@ -1,7 +1,7 @@
 """Automatic runs while the PC is on (Gonzalo, 24/11/2026): the rules of src/agenda.py."""
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from src.agenda import Run, decide, pending
 from src.config import load_config
@@ -21,13 +21,26 @@ def test_caba_first_until_its_first_download_is_done():
     assert decide(TUE, [SI_DONE, done, tigre], K)[0] == "san_fernando"
 
 
-def test_second_batch_the_same_day_four_hours_apart():
-    morning = Run("caba", TUE.replace(hour=10), True, LEFT)
-    assert decide(TUE.replace(hour=13), [SI_DONE, morning], K)[0] is None       # 3 h later
-    m, why = decide(TUE.replace(hour=14), [SI_DONE, morning], K)
+def test_second_batch_the_same_day_hours_apart():
+    gap = K["horas_entre_tandas"]
+    morning = Run("caba", TUE.replace(hour=6), True, LEFT)
+    assert decide(TUE.replace(hour=6 + gap - 1), [SI_DONE, morning], K)[0] is None       # too soon
+    m, why = decide(TUE.replace(hour=6 + gap), [SI_DONE, morning], K)
     assert m == "caba" and "2 de 2" in why
-    later = Run("caba", TUE.replace(hour=14), True, LEFT)
-    assert decide(TUE.replace(hour=19), [SI_DONE, morning, later], K) == (None, "hoy ya corrió caba")
+    later = Run("caba", TUE.replace(hour=6 + gap), True, LEFT)
+    assert decide(TUE.replace(hour=23), [SI_DONE, morning, later], K) == (None, "hoy ya corrió caba")
+
+
+def test_batches_are_counted_across_midnight():
+    """10-11/12/2026: San Fernando ran at 21:52, 00:06 and 04:11 and Zonaprop blocked two of the three runs."""
+    done = [SI_DONE] + [Run(m, datetime(2026, 11, 28, 11, 0), True, []) for m in ("caba", "tigre")]
+    night = Run("san_fernando", datetime(2026, 12, 1, 21, 52), True, LEFT)
+    after_midnight = datetime(2026, 12, 2, 0, 6)
+    m, why = decide(after_midnight, done + [night], K)
+    assert m is None and "espera entre tandas" in why
+    gap = K["horas_entre_tandas"]
+    assert decide(datetime(2026, 12, 1, 21, 52) + timedelta(hours=gap), done + [night],
+                  K)[0] == "san_fernando"
 
 
 def test_one_municipio_per_day_and_never_two_at_once():

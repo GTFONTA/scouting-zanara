@@ -193,16 +193,23 @@ class Ciudad3D:
         self.file.write_text(json.dumps(self.cache, ensure_ascii=False), encoding="utf-8")
 
     def health(self) -> dict:
+        """Only a Ciudad 3D that stopped answering is a failure in the mail. A few listings whose query failed, an
+        address USIG didn't find or the BCRA's UVA (the saved one is used) are minor notes: on 08 and 09/12/2026 errors
+        like these put "falla en Ciudad 3D" in the subject. Failed queries aren't cached, so the next run asks again."""
         real = [e for e in self.errors if "se dejó de consultar" not in e]
-        errors = real[:3] + ([f"... y {len(real) - 3} errores más"] if len(real) > 3 else [])
+        notes = real[:3] + ([f"... y {len(real) - 3} errores más"] if len(real) > 3 else [])
+        if real:
+            notes.insert(0, f"{len(real)} consulta(s) con error: se repiten en la próxima corrida")
+        errors = []
         if self.stopped:
-            errors.append(f"se dejó de consultar: {self.stopped} consultas sin hacer"
-                          f" (Ciudad 3D no respondió tras {self.recoveries} esperas)")
+            errors = notes + [f"se dejó de consultar: {self.stopped} consultas sin hacer"
+                              f" (Ciudad 3D no respondió tras {self.recoveries} esperas)"]
+            notes = []
         if self.capped:                          # not an outage: the rest waits for the next run (cache)
-            errors.append(f"tope de {self.c['max_consultas_por_corrida']} consultas por corrida: {self.capped} "
-                          f"consultas quedan para la próxima corrida")
+            notes.append(f"tope de {self.c['max_consultas_por_corrida']} consultas por corrida: {self.capped} "
+                         f"consultas quedan para la próxima corrida")
         return {"portal": "Ciudad 3D", "paginas_ok": self.asked, "avisos": len(self.cache["smp"]), "errores": errors,
-                "falla": bool(self.errors)}
+                "avisos_menores": notes, "falla": bool(self.stopped)}
 
 
 def _f(v) -> float:

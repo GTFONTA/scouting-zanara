@@ -96,15 +96,33 @@ def test_removed_listing_is_dropped_after_a_full_cycle(setup, monkeypatch):
     assert "5" not in ids and len(ids) == 599
 
 
-def test_block_keeps_progress_and_is_a_failure(setup):
+def test_block_keeps_progress_and_is_a_failure(setup, monkeypatch):
     cfg, portal, tmp = setup
-    portal.block_after = 4
+    monkeypatch.setattr(fetch.time, "sleep", lambda s: None)
+    portal.block_after = 4                                    # blocked for good: the retry after waiting fails too
     ids, h = _run(cfg, tmp)
     assert h.failed and "se sigue en la próxima corrida" in h.errors[0]
     assert ids == set()                                       # the slice wasn't finished: nothing kept yet
     portal.block_after, portal.served = None, 0
     ids, h = _run(cfg, tmp)
     assert len(ids) == 270 and not h.errors
+
+
+def test_block_waits_and_retries_once(setup, monkeypatch):
+    """San Fernando 10 and 11/12/2026: a block on the first page used to lose the whole run. Now it waits
+    espera_recupero_s and tries once more, going on from the progress saved."""
+    cfg, portal, tmp = setup
+    cfg["incremental"]["paginas_por_corrida"] = 18
+    waits = []
+
+    def lift(s):                                              # the block lifts while the run waits
+        waits.append(s)
+        portal.block_after = None
+    monkeypatch.setattr(fetch.time, "sleep", lift)
+    portal.block_after = 4
+    ids, h = _run(cfg, tmp)
+    assert waits == [cfg["portales"]["zonaprop"].get("espera_recupero_s", 1500)]
+    assert len(ids) == 270 and not h.errors and any("recuperado tras esperar" in w for w in h.warnings)
 
 
 class _Resp:

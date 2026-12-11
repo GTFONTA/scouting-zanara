@@ -59,6 +59,8 @@ productos:
     pausa_s: 0.5
     max_consultas_por_corrida: 600
     errores_max: 5                 # con 5 errores seguidos se deja de consultar y se reporta como falla
+    reintentos_s: [10, 30]         # timeout, conexión cortada o 5xx: se reintenta tras estas esperas (11/12/2026).
+                                   # Un aviso que igual falla no es falla del mail: se consulta en la próxima corrida
     cache: data/cache_catastro.json
   flags:
     distancia_zona_c_o_i_m: 30     # lindero a zona comercial o industrial (Arts. 1.2.1.16 y 1.2.1.20 a)
@@ -195,8 +197,9 @@ agenda:
                                    # (Vicente López: Gonzalo, 30/11/2026, recién después de terminar CABA)
   rotacion: [san_isidro, caba, tigre, san_fernando, vicente_lopez, null, null]   # lunes a domingo, una vez terminadas
                                    # (viernes: Vicente López)
-  tandas_por_dia: 2                # en primera descarga, hasta 2 tandas del mismo municipio por día...
-  horas_entre_tandas: 4            # ...separadas al menos 4 horas
+  tandas_por_dia: 2                # en primera descarga, hasta 2 tandas del mismo municipio cada 24 horas (no por día
+                                   # calendario: el 10-11/12 San Fernando corrió 21:52, 00:06 y 04:11 y Zonaprop bloqueó)...
+  horas_entre_tandas: 8            # ...separadas al menos 8 horas, aunque cambie el día (Gonzalo, 11/12/2026; antes 4)
   horas_max_corrida: 4             # una corrida sin terminar más vieja que esto se da por cortada
   espera_san_isidro_max_h: 36      # después del lunes 10:30, cuánto esperar la corrida de San Isidro
   reintentos_falla: 3              # 3 corridas seguidas solo con fallas (sin avance): se saltea y sigue la cola

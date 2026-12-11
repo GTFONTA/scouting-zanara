@@ -68,8 +68,9 @@ portales:
       - https://www.zonaprop.com.ar/bodegas-galpones-venta-capital-federal-mas-300-m2.html
       - https://www.zonaprop.com.ar/edificios-venta-capital-federal.html
   mercadolibre:
-    max_detalles_por_corrida: 500  # 17/11: Mercado Libre bloqueó las fichas tras ~1.230 en una tanda (y seguía a las 3:00);
-                                   # con 500 por tanda, ~3.400 pendientes salen en ~4 noches
+    max_detalles_por_corrida: 250  # 17/11: Mercado Libre bloqueó las fichas tras ~1.230 en una tanda (y seguía a las 3:00).
+                                   # 08-09/12: con 500 por tanda, la segunda tanda de la noche ya no traía avisos;
+                                   # 250 (Gonzalo, 11/12/2026): menos tráfico, las pendientes tardan más noches
     busquedas:
       - url: https://inmuebles.mercadolibre.com.ar/terrenos-lotes/venta/capital-federal/_TOTAL*AREA_200-*
         tipologia: terreno

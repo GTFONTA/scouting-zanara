@@ -316,6 +316,15 @@ def _card_total(card: dict) -> float | None:
     return None
 
 
+def _keep_page(run_dir: Path, html: str) -> str:
+    """Save a results page that failed (paginas_con_falla/ in the run folder) and return its name, for the mail."""
+    folder = run_dir / "paginas_con_falla"
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f"mercadolibre_{len(list(folder.glob('mercadolibre_*.html'))) + 1}.html"
+    (folder / name).write_text(html or "", encoding="utf-8")
+    return f"paginas_con_falla/{name}"
+
+
 def fetch_mercadolibre(cfg: dict, run_dir: Path, cache_path: Path) -> tuple[list[dict], PortalHealth]:
     p = cfg["portales"]["mercadolibre"]
     z, c, prod = cfg["zonificacion"], cfg["criterio"], cfg["productos"]
@@ -327,10 +336,18 @@ def fetch_mercadolibre(cfg: dict, run_dir: Path, cache_path: Path) -> tuple[list
     if prod["activo"]:           # small lots: comparables for loteo (the card is enough, no detail page)
         searches += [{"url": u, "tipologia": "terreno"} for u in prod["comparables"]["busquedas_mercadolibre"]]
     for search in searches:
-        url, expected, got = search["url"], 0, 0
+        url, expected, got, html = search["url"], 0, 0, ""
         try:
             while url:
-                cards, url, total = _ml_cards(crawler.html(url))
+                html = crawler.html(url)
+                try:
+                    cards, url, total = _ml_cards(html)
+                except ValueError as e:
+                    # CABA 08-09/12/2026: the first batch of the night lost one search and the second one, ~4 h later,
+                    # all of them. A page with no listings and no results block is Mercado Libre's soft block, not a
+                    # new page format; the page is kept so the next failure can be read instead of guessed.
+                    raise BlockedError(f"página sin avisos ni resultados, probable bloqueo de Mercado Libre "
+                                       f"(copia en {_keep_page(run_dir, html)})") from e
                 expected = expected or total
                 for card in cards:
                     card["tipologia_busqueda"] = search["tipologia"]
@@ -341,7 +358,8 @@ def fetch_mercadolibre(cfg: dict, run_dir: Path, cache_path: Path) -> tuple[list
             continue
         print(f"  {search['url'].split('.ar/', 1)[-1]}: {got} de {expected} avisos")
         if got < p["cobertura_minima"] * expected:
-            health.errors.append(f"{search['url']}: se bajaron {got} de {expected} avisos")
+            health.errors.append(f"{search['url']}: se bajaron {got} de {expected} avisos "
+                                 f"(última página en {_keep_page(run_dir, html)})")
 
     # detail pages: only listings not cached yet that could still be a hit
     todo = []
@@ -527,7 +545,7 @@ def fetch_zonaprop_incremental(cfg: dict, run_dir: Path) -> tuple[list[dict], Po
     def left() -> int:
         return budget - health.pages_ok
 
-    try:
+    def crawl() -> None:
         # 1. news of the searches already walked once
         for url in urls:
             st = searches[url]
@@ -585,10 +603,31 @@ def fetch_zonaprop_incremental(cfg: dict, run_dir: Path) -> tuple[list[dict], Po
             else:
                 state["turno"] = urls.index(url)
                 break
-    except BlockedError as e:
-        health.errors.append(f"{e} (descarga incremental: se sigue en la próxima corrida)")
-    except (RuntimeError, ValueError) as e:
-        health.errors.append(str(e))
+
+    # A block used to end the whole run (San Fernando 10 and 11/12/2026: two runs lost on the first page). As in the
+    # full download, wait espera_recupero_s and try once more; progress is saved, so the retry goes on from there.
+    first_block, pages_at_block = None, 0
+    for attempt in (1, 2):
+        try:
+            crawl()
+            if first_block and health.pages_ok > pages_at_block:
+                health.warnings.append(f"bloqueo al principio, recuperado tras esperar ({first_block})")
+            elif first_block:            # the pages left after the block weren't enough to go on
+                health.errors.append(f"{first_block} (descarga incremental: se sigue en la próxima corrida)")
+            break
+        except BlockedError as e:
+            save_state(file, state)
+            if attempt == 1 and left() > 0:
+                wait = p.get("espera_recupero_s", 1500)
+                print(f"  bloqueo de Zonaprop: espero {wait}s y reintento una vez")
+                time.sleep(wait)
+                first_block, pages_at_block = str(e), health.pages_ok
+                continue
+            health.errors.append(f"{e} (descarga incremental: se sigue en la próxima corrida"
+                                 + (", también falló el reintento tras esperar)" if first_block else ")"))
+        except (RuntimeError, ValueError) as e:
+            health.errors.append(str(e))
+            break
     save_state(file, state)
 
     pending = [u for u in urls if not searches[u]["ciclos_completos"]]

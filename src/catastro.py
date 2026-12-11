@@ -60,22 +60,39 @@ class Catastro:
         self.file.write_text(json.dumps(self.cache, ensure_ascii=False), encoding="utf-8")
 
     def health(self) -> dict:
-        """Reported with the portals: if the cadastre stops answering it shows as a failure in the mail."""
-        errors = self.errors[:3] + ([f"... y {len(self.errors) - 3} errores más"] if len(self.errors) > 3 else [])
-        if self.failed_in_a_row >= self.c["errores_max"]:
-            errors.append("demasiados errores seguidos: se dejó de consultar")
-        return {"portal": "catastro ARBA", "paginas_ok": self.asked, "avisos": self.found, "errores": errors,
-                "falla": bool(self.errors)}
+        """Reported with the portals. Only a cadastre that stopped answering is a failure in the mail; a few listings
+        whose query failed are a minor note (Tigre 28/11 and 02/12, Vicente López 06/12/2026: one timeout each put
+        "falla en catastro ARBA" in the subject). Those listings aren't cached, so the next run asks again."""
+        stopped = self.failed_in_a_row >= self.c["errores_max"]
+        notes = self.errors[:3] + ([f"... y {len(self.errors) - 3} errores más"] if len(self.errors) > 3 else [])
+        if not stopped:
+            notes = ([f"{len(self.errors)} aviso(s) sin respuesta de ARBA: se consultan en la próxima corrida"] + notes
+                     if self.errors else [])
+            return {"portal": "catastro ARBA", "paginas_ok": self.asked, "avisos": self.found, "errores": [],
+                    "avisos_menores": notes, "falla": False}
+        return {"portal": "catastro ARBA", "paginas_ok": self.asked, "avisos": self.found,
+                "errores": notes + ["demasiados errores seguidos: se dejó de consultar"], "falla": True}
 
     # ---------- WFS
     def _get(self, params: dict) -> dict:
-        time.sleep(self.c["pausa_s"])
-        self.asked += 1
-        resp = self.session.get(self.c["wfs"], timeout=60, params={
-            "service": "WFS", "version": "2.0.0", "request": "GetFeature", "outputFormat": "application/json",
-            "srsName": "EPSG:4326", **params})
-        resp.raise_for_status()
-        return resp.json()
+        """One WFS query. A timeout, a cut connection or a 5xx is retried after the waits in reintentos_s."""
+        waits = list(self.c.get("reintentos_s", [10, 30]))
+        while True:
+            time.sleep(self.c["pausa_s"])
+            self.asked += 1
+            try:
+                resp = self.session.get(self.c["wfs"], timeout=60, params={
+                    "service": "WFS", "version": "2.0.0", "request": "GetFeature", "outputFormat": "application/json",
+                    "srsName": "EPSG:4326", **params})
+                if resp.status_code >= 500 and waits:
+                    time.sleep(waits.pop(0))
+                    continue
+                resp.raise_for_status()
+                return resp.json()
+            except (requests.ConnectionError, requests.Timeout):
+                if not waits:
+                    raise
+                time.sleep(waits.pop(0))
 
     def _match(self, lat: float, lon: float, s: float) -> dict | None:
         radius = max(self.c["radio_consulta_m"], 1.5 * math.sqrt(s))     # the whole lot around the pin

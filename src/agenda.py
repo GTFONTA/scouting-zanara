@@ -9,7 +9,7 @@ and sends the mail) and exits. San Isidro keeps its own weekly task (Monday 10:3
   2. San Isidro first: on Monday nothing runs before 10:30, and after that nothing until this week's San Isidro run
      exists (at most espera_san_isidro_max_h, in case its task didn't start).
   3. One municipio per day with traffic to the portals. A municipio still in its first download may run up to
-     tandas_por_dia times that day, horas_entre_tandas apart.
+     tandas_por_dia times in any 24 hours, horas_entre_tandas apart, also across midnight (11/12/2026).
   4. Which one: the first of primera_descarga that is not finished yet (never ran, or its last run left something
      for the next one: incremental sweep, Mercado Libre detail pages, Ciudad 3D queries, a blocked portal); once all
      are finished, the municipio of the weekday in rotacion (Monday first) if it didn't run today. A municipio whose
@@ -101,16 +101,28 @@ def decide(now: datetime, history: list[Run], k: dict) -> tuple[str | None, str]
         done = [r for r in history if r.municipio == m and r.finished][-k["reintentos_falla"]:]
         return len(done) == k["reintentos_falla"] and all(
             r.pending and all(x.endswith(": falla") for x in r.pending) for r in done)
+    # Tandas of the first download are counted over the last 24 hours, not per calendar day: on 10-11/12/2026 San
+    # Fernando ran at 21:52, 00:06 and 04:11 (the day changed in between) and Zonaprop blocked two of the three.
+    def recent(m):
+        return [r for r in history if r.municipio == m and now - r.start < timedelta(hours=24)]
+
+    def resting(m):          # its last run (any day) was less than horas_entre_tandas ago
+        starts = [r.start for r in history if r.municipio == m]
+        return bool(starts) and now - max(starts) < timedelta(hours=k["horas_entre_tandas"])
+
     today = [r for r in history if r.start.date() == now.date()]
     if today:
         m = today[0].municipio
-        mine = [r for r in today if r.municipio == m]
-        if m in k["primera_descarga"] and unfinished(m) and not stuck(m) and len(mine) < k["tandas_por_dia"] \
-                and now - mine[-1].start >= timedelta(hours=k["horas_entre_tandas"]):
-            return m, f"otra tanda de la primera descarga de {m} ({len(mine) + 1} de {k['tandas_por_dia']} hoy)"
+        n = len(recent(m))
+        if m in k["primera_descarga"] and unfinished(m) and not stuck(m) and n < k["tandas_por_dia"] \
+                and not resting(m):
+            return m, f"otra tanda de la primera descarga de {m} ({n + 1} de {k['tandas_por_dia']} en 24 h)"
         return None, f"hoy ya corrió {m}"
     for m in k["primera_descarga"]:
         if unfinished(m) and not stuck(m):
+            if resting(m) or len(recent(m)) >= k["tandas_por_dia"]:
+                return None, (f"primera descarga de {m}: espera entre tandas ({k['tandas_por_dia']} cada 24 h, "
+                              f"{k['horas_entre_tandas']} h entre una y otra)")
             r = last(m)
             why = "nunca corrió" if r is None else "; ".join(r.pending[:2])
             return m, f"primera descarga de {m} sin terminar ({why})"
