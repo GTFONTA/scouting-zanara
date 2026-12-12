@@ -246,6 +246,14 @@ def build(run: Path, cfg: dict) -> Path:
         items.append(it)
     print(f"avisos en el mapa: {len(items)} ({poly_n} con su parcela, {len(items) - poly_n} como punto)")
 
+    # remates judiciales del Boletín Oficial (src/remates.py): solo inmueble entero y > remates.m2_construibles_min
+    from . import remates
+    auctions, review = remates.for_map(cfg, ROOT, padron, props, by_pda)
+    if auctions or review:
+        print(f"remates judiciales en el mapa: {len(auctions)}; para revisar (no van al mapa): {len(review)}")
+        for why, r in review:
+            print(f"  revisar · {' '.join(r['partidas']) or 'sin partida'} · {why}")
+
     zones = json.loads(path(z["zonas_geojson"]).read_text(encoding="utf-8"))
     from shapely.geometry import mapping, shape
     zf = []
@@ -261,6 +269,8 @@ def build(run: Path, cfg: dict) -> Path:
         "parcelas": {"g": geoms, "p": props, "zonas": list(zlabels), "como": list(hows),
                      "cortes_m2": m2_breaks(cfg), "cortes_fot": FOT_BREAKS},
         "avisos": items,
+        "remates": auctions,
+        "remates_min": (cfg.get("remates") or {}).get("m2_construibles_min"),
         "zonas": {"type": "FeatureCollection", "features": zf},
     }
     blob = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
@@ -353,6 +363,7 @@ TEMPLATE = r"""<!doctype html>
         <div class="legend-lab ticks" id="leg2-ticks"></div>
         <div class="legend-note">Gris: zona sin vivienda. Calculadora por parcela donde el multifamiliar entra; si no, superficie × FOT de la zona.</div>
       </div>
+      <label id="rem-tog" style="display:none"><input type="checkbox" id="t-remates" checked> <span style="color:#e0218a">■</span> Remates judiciales (<span id="rem-n"></span>): inmueble entero, más de <span id="rem-min"></span> m² construibles</label>
       <label><input type="checkbox" id="t-outline" checked> Contorno de parcelas</label>
       <label><input type="checkbox" id="t-zonas"> Límites de zonas</label>
       <label><input type="checkbox" id="t-labels" checked> Nombres de calles</label>
@@ -472,6 +483,17 @@ map.on("load", () => {
                        "circle-stroke-color":"#ffffff", "circle-stroke-width":2}});
   map.addLayer({id:"pin-sel", type:"circle", source:"pines", filter:["==",["get","k"],-1],
                 paint:{"circle-color":"rgba(0,0,0,0)", "circle-radius":12, "circle-stroke-color":"#ffd84d", "circle-stroke-width":3}});
+  const RM = DATA.remates || [];
+  map.addSource("remates", {type:"geojson", data:{type:"FeatureCollection", features: RM.map((r, k) => ({type:"Feature",
+    properties:{k}, geometry:{type:"MultiPolygon", coordinates:r.parc.flatMap(i => ringsOf(i))}}))}});
+  map.addSource("remates-pt", {type:"geojson", data:{type:"FeatureCollection", features: RM.map((r, k) => ({type:"Feature",
+    properties:{k}, geometry:{type:"Point", coordinates: ringsOf(r.parc[0])[0][0].reduce((a, c, j, arr) =>
+      [a[0] + c[0] / arr.length, a[1] + c[1] / arr.length], [0, 0])}}))}});
+  map.addLayer({id:"rem-fill", type:"fill", source:"remates", paint:{"fill-color":"#e0218a", "fill-opacity":0.55}});
+  map.addLayer({id:"rem-line", type:"line", source:"remates", paint:{"line-color":"#e0218a", "line-width":3}});
+  map.addLayer({id:"rem-pt", type:"circle", source:"remates-pt", maxzoom:15,
+                paint:{"circle-color":"#e0218a", "circle-radius":7, "circle-stroke-color":"#ffffff", "circle-stroke-width":2}});
+  if (RM.length) { $("rem-tog").style.display = ""; $("rem-n").textContent = RM.length; $("rem-min").textContent = fmt(DATA.remates_min); }
   styleParcels();
   refresh();
 });
@@ -553,6 +575,7 @@ $("t-parcm2").addEventListener("change", e => { vis("parc-m2", e.target.checked)
 $("parc-metric").addEventListener("change", styleParcels);
 $("t-onlymf").addEventListener("change", styleParcels);
 $("t-outline").addEventListener("change", e => vis("parc-line", e.target.checked));
+$("t-remates").addEventListener("change", e => ["rem-fill", "rem-line", "rem-pt"].forEach(l => vis(l, e.target.checked)));
 $("t-zonas").addEventListener("change", e => vis("zonas-line", e.target.checked));
 $("t-labels").addEventListener("change", e => vis("lab", e.target.checked));
 $("t-sat").addEventListener("change", e => { vis("sat", e.target.checked); vis("osm", !e.target.checked); });
@@ -621,13 +644,44 @@ function openParcel(i, lngLat) {
   if (popup) popup.remove();
   popup = new maplibregl.Popup({maxWidth:"360px"}).setLngLat(lngLat).setHTML(html).addTo(map);
 }
+function openRemate(k, lngLat) {
+  const r = DATA.remates[k];
+  const d = iso => iso ? iso.split("-").reverse().join("/") : null;
+  const html = `<div class="pop">
+    <h3>Remate judicial · ${esc(r.direccion || "partida " + r.pda)}</h3>
+    <div class="meta"><span class="badge" style="background:#e0218a;color:#fff">Remate</span> Boletín Oficial del ${esc(d(r.fecha_boletin) || "?")}</div>
+    <table>
+      ${row("Puja", r.inicio || r.fin ? `del ${esc(d(r.inicio) || "?")} al <b>${esc(d(r.fin) || "?")}</b>` : "fecha no leída: ver edicto")}
+      ${row("Base", esc(r.base))}
+      ${row("m² construibles", fmt(r.m2))}
+      ${row("Superficie", fmt(r.sup) + " m² (padrón)")}
+      ${row("Partida", esc(r.pda))}
+      ${row("Nomenclatura", esc(r.nomenclatura))}
+      ${row("Juzgado", esc(r.juzgado))}
+      ${row("Autos", esc(r.autos))}
+      ${row("Depósito", esc(r.deposito))}
+      ${row("Seña", esc(r.senia))}
+      ${row("Visitas", esc(r.visitas))}
+      ${row("Ocupación", esc(r.ocupacion))}
+      ${row("Deudas", (r.deudas || []).map(esc).join("<br>"))}
+    </table>
+    <div class="long">Datos leídos del edicto de forma automática: confirmar con el texto antes de decidir.</div>
+    <details style="margin-top:4px"><summary>Texto del edicto</summary><div class="long">${esc(r.texto)}</div></details>
+    ${r.url ? `<div style="margin-top:6px"><a href="${esc(r.url)}" target="_blank" rel="noopener">Boletín Oficial</a></div>` : ""}
+  </div>`;
+  select(-1);
+  if (popup) popup.remove();
+  popup = new maplibregl.Popup({maxWidth:"420px"}).setLngLat(lngLat).setHTML(html).addTo(map);
+}
 map.on("click", e => {
+  const rem = map.getLayer("rem-fill") ? map.queryRenderedFeatures(e.point, {layers:["rem-pt", "rem-fill"]}) : [];
+  if (rem.length) return openRemate(rem[0].properties.k, e.lngLat);
   const hit = map.queryRenderedFeatures(e.point, {layers:["pin", "av-fill"]});
   if (hit.length) return openListing(hit[0].properties.k, e.lngLat);
   const parc = map.queryRenderedFeatures(e.point, {layers:["parc-fill"]});
   if (parc.length) openParcel(parc[0].properties.i, e.lngLat);
 });
-for (const l of ["pin", "av-fill"]) {
+for (const l of ["pin", "av-fill", "rem-fill", "rem-pt"]) {
   map.on("mouseenter", l, () => map.getCanvas().style.cursor = "pointer");
   map.on("mouseleave", l, () => map.getCanvas().style.cursor = "");
 }

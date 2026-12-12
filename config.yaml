@@ -341,3 +341,24 @@ geocodificacion:
     la calabria: Martínez
     la merced: San Isidro
     carreras: Beccar
+
+remates:
+  # Remates judiciales del Boletín Oficial de la Provincia (src/remates.py, Gonzalo 12/12/2026). Al mapa van solo los
+  # de un inmueble entero (no unidad funcional, PH, departamento, cochera ni parte indivisa: lo dice el edicto Y el
+  # padrón) con más de m2_construibles_min m² construibles en la parcela. El resto queda en la lista "revisar".
+  # A mano: python tools/remates_boletin.py. Los datos quedan en `cache` (fuera de git: el repo es público).
+  activo: true
+  leer_en_corrida: false           # la corrida semanal todavía no lee el Boletín: primero validar a mano
+  partido: "097"                   # San Isidro (primeros 3 dígitos de la partida)
+  m2_construibles_min: 1000        # Gonzalo 12/12/2026: "mayor que 1000 m2"
+  dias_atras: 45                   # primera lectura: ediciones de los últimos N días (la puja cierra 2 a 5 semanas después)
+  dias_sin_fecha: 60               # remate sin fecha de cierre legible: se muestra hasta N días después del edicto
+  texto_max: 4000                  # caracteres del edicto que van al mapa
+  cache: data/cache_remates.json
+  boletin:
+    url_seccion: "https://boletinoficial.gba.gob.ar/secciones/{id}/ver"
+    id_conocido: 14150             # una sección que existe (Jurisprudencia del 07/05/2026): desde acá busca la última
+    pausa_s: 3                     # segundos entre consultas
+    timeout_s: 60
+    huecos_max: 3                  # ids seguidos sin sección que se toleran al buscar la última
+    fallas_seguidas_max: 8         # ids seguidos sin sección para dar por terminada la lectura

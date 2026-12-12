@@ -458,6 +458,19 @@ def _opportunity_map(run_dir: Path, cfg: dict, copy: bool) -> None:
     from . import mapa
     if not mapa.enabled(cfg):
         return
+    if (cfg.get("remates") or {}).get("activo") and cfg["remates"].get("leer_en_corrida"):
+        try:                                              # remates judiciales del Boletín (src/remates.py)
+            from . import remates
+            st = remates.update(cfg, ROOT)
+            note = (f"remates judiciales: {st['judiciales']} secciones judiciales leídas, "
+                    f"{st['remates_nuevos']} remates nuevos del partido")
+            if st["fallas"]:
+                note += " · FALLA: " + "; ".join(st["fallas"][:3])
+        except Exception as e:                            # noqa: BLE001 - never fails the run
+            note = f"remates judiciales: FALLA al leer el Boletín ({type(e).__name__}: {e})"
+        print(note)
+        with open(run_dir / "resumen.txt", "a", encoding="utf-8") as fh:
+            fh.write(f"\n{note}\n")
     try:
         out = mapa.build(run_dir, cfg)
         note = f"mapa de oportunidades: {out.name}"
