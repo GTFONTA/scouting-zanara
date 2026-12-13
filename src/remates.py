@@ -71,10 +71,14 @@ def html_to_text(page: str) -> str:
     return "\n".join(re.sub(r"[ \t\xa0]+", " ", ln).strip() for ln in text.splitlines() if ln.strip())
 
 
+SECTION_HEADER = re.compile(r"seccion\s+([a-z]+)\s*>\s*pagina")
+
+
 def section_info(text: str) -> tuple[str, str | None]:
-    """('judicial' | 'oficial' | ..., 'AAAA-MM-DD' or None) from the page header."""
-    f = fold(text[:3000])
-    m = re.search(r"seccion\s+([a-z]+)", f)
+    """('judicial' | 'oficial' | ..., 'AAAA-MM-DD' or None) from the page header ("SECCIÓN JUDICIAL > página 1",
+    "La Plata > lunes 06 de octubre de 2025"), wherever it is on the page (menus may come first)."""
+    f = fold(text)
+    m = SECTION_HEADER.search(f) or re.search(r"seccion\s+([a-z]+)", f[:3000])
     kind = m.group(1) if m else ""
     d = EDITION_DATE.search(f)
     iso = None
@@ -255,7 +259,15 @@ class Boletin:
             self.failures.append(f"{url}: HTTP {r.status_code}")
             return None
         text = html_to_text(r.text)
-        return text if "seccion" in fold(text[:3000]) else None
+        if SECTION_HEADER.search(fold(text)):
+            return text
+        self.failures.append(f"{url}: la página respondió pero no trae el texto del Boletín "
+                             f"({len(r.text)} caracteres; ver python tools/remates_boletin.py --diagnostico {sid})")
+        return None
+
+    def raw(self, sid: int):
+        """The response of section `sid` as is, for --diagnostico."""
+        return self.s.get(self.c["url_seccion"].format(id=sid), timeout=self.c.get("timeout_s", 60))
 
     def exists(self, sid: int) -> bool:
         return any(self.get(sid + k) is not None for k in range(self.c.get("huecos_max", 3)))
@@ -346,7 +358,8 @@ def update(cfg: dict, root: Path, log=print, boletin: Boletin | None = None) -> 
             sid += 1
     cache["actualizado"] = datetime.now().isoformat(timespec="minutes")
     save_cache(p, cache)
-    stats["fallas"] = list(b.failures)
+    stats["fallas"] = list(dict.fromkeys(b.failures))[:5] + \
+        ([f"... y {len(b.failures) - 5} más"] if len(b.failures) > 5 else [])
     if stats["secciones"] == 0:
         stats["fallas"].append("no se pudo leer ninguna sección del Boletín Oficial")
     for sid_s, s in cache["secciones_judiciales"].items():

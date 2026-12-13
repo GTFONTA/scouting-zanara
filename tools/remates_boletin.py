@@ -4,11 +4,14 @@ Usage:
     python tools/remates_boletin.py                 # lee las secciones nuevas del Boletín (la 1a vez, ~45 días atrás)
     python tools/remates_boletin.py --mapa          # además regenera el mapa de la última corrida con los remates
     python tools/remates_boletin.py --mapa --copiar # ... y deja la copia fechada en la carpeta de Drive
+    python tools/remates_boletin.py --diagnostico 14150
+                                                    # baja UNA sección y la guarda tal cual en runs/diagnostico boletin/
     python tools/remates_boletin.py --archivo "C:/ruta/seccion judicial.html" --id 15000
                                                     # lee una sección guardada a mano desde el navegador
 Output: data/cache_remates.json (fuera de git) y, con --mapa, el mapa con la capa "Remates judiciales".
 """
 
+import re
 import sys
 from pathlib import Path
 
@@ -22,6 +25,24 @@ def main() -> None:
     argv = sys.argv[1:]
     cfg = load_config(None)
     c = cfg["remates"]
+    if "--diagnostico" in argv:
+        sid = int(argv[argv.index("--diagnostico") + 1])
+        r = remates.Boletin(c["boletin"]).raw(sid)
+        out = ROOT / "runs" / "diagnostico boletin"
+        out.mkdir(parents=True, exist_ok=True)
+        (out / f"seccion {sid}.html").write_text(r.text, encoding="utf-8")
+        text = remates.html_to_text(r.text)
+        (out / f"seccion {sid}.txt").write_text(text, encoding="utf-8")
+        kind, iso = remates.section_info(text)
+        print(f"URL: {r.url}\nHTTP {r.status_code} · {r.headers.get('content-type')} · {len(r.text)} caracteres de HTML, "
+              f"{len(text)} de texto")
+        print(f"sección: {kind or 'no encontrada'} · fecha: {iso or 'no encontrada'} · "
+              f"edictos separados: {len(remates.split_edictos(text))}")
+        print("scripts y direcciones de datos en la página:")
+        for u in sorted(set(re.findall(r"""(?:src|href|fetch\(|url:)\s*=?\s*["']([^"']+)["']""", r.text)))[:40]:
+            print(f"  {u}")
+        print(f"guardado en: {out}")
+        return
     if "--archivo" in argv:
         f = Path(argv[argv.index("--archivo") + 1])
         sid = int(argv[argv.index("--id") + 1]) if "--id" in argv else 0

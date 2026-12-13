@@ -138,3 +138,24 @@ def test_update_first_run_then_incremental(tmp_path):
     assert cache["ultimo_id"] == 104
     st = remates.update(cfg, tmp_path, log=lambda *_: None, boletin=FakeBoletin(cfg["remates"]["boletin"]))
     assert st["secciones"] == 0 and st["fallas"]                       # nothing new is reported, not hidden
+
+
+class _Resp:
+    def __init__(self, status, text):
+        self.status_code, self.text = status, text
+
+
+class _Session:
+    def __init__(self, resp):
+        self.resp, self.headers = resp, {}
+
+    def get(self, url, timeout=None):
+        return self.resp
+
+
+def test_page_without_boletin_text_is_a_failure_not_silence():
+    shell = "<html><head><script src='/app.js'></script></head><body><div id='root'></div></body></html>"
+    b = remates.Boletin({"url_seccion": "https://bo/{id}", "pausa_s": 0}, session=_Session(_Resp(200, shell)))
+    assert b.get(1) is None and "no trae el texto del Boletín" in b.failures[0]
+    ok = remates.Boletin({"url_seccion": "https://bo/{id}"}, session=_Session(_Resp(200, "<p>menú</p>" * 50 + "<p>" + PAGE + "</p>")))
+    assert ok.get(1) is not None
