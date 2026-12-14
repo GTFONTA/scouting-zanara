@@ -187,3 +187,11 @@ def test_pdf_section_two_columns_with_page_headers(tmp_path):
     assert remates.ingest(cache, 1, text, "097") == ("judicial", "2025-10-06", 3)
     lote = [r for r in cache["remates"].values() if not r["problema_unidad"]]
     assert len(lote) == 1 and lote[0]["fin"] == "2025-10-23" and "página" not in lote[0]["texto"]
+
+
+def test_a_first_run_that_read_nothing_is_not_a_starting_point(tmp_path):
+    cfg = {"remates": {"partido": "097", "cache": "data/c.json", "dias_atras": 100000,
+                       "boletin": {"id_conocido": 100, "huecos_max": 1, "fallas_seguidas_max": 3}}}
+    remates.save_cache(tmp_path / "data" / "c.json", {"ultimo_id": 100, "remates": {}, "secciones_judiciales": {}})
+    st = remates.update(cfg, tmp_path, log=lambda *_: None, boletin=FakeBoletin(cfg["remates"]["boletin"]))
+    assert st["judiciales"] == 1 and st["secciones"] == 5           # read back from the top, not forward from 100

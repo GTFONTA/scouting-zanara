@@ -369,7 +369,8 @@ def update(cfg: dict, root: Path, log=print, boletin: Boletin | None = None) -> 
             log(f"  sección {sid}: judicial del {iso}, {n} remates nuevos del partido")
         return iso
 
-    if cache.get("ultimo_id") is None:
+    # a first run that read nothing (14/12/2026: PDFs read as HTML) doesn't count as a starting point
+    if cache.get("ultimo_id") is None or not (cache.get("secciones_leidas") or cache["secciones_judiciales"]):
         top = b.latest(bc["id_conocido"])
         log(f"Boletín: última sección publicada ≈ {top} ({b.requests} consultas para encontrarla)")
         limit = (date.today() - timedelta(days=c.get("dias_atras", 45))).isoformat()
@@ -380,7 +381,7 @@ def update(cfg: dict, root: Path, log=print, boletin: Boletin | None = None) -> 
             if iso and iso < limit:
                 break
             sid -= 1
-        cache["ultimo_id"] = top
+        cache["ultimo_id"] = top if stats["secciones"] else None
     else:
         sid, misses = cache["ultimo_id"] + 1, 0
         while misses < bc.get("fallas_seguidas_max", 8):
@@ -389,6 +390,7 @@ def update(cfg: dict, root: Path, log=print, boletin: Boletin | None = None) -> 
             else:
                 misses, cache["ultimo_id"] = 0, sid
             sid += 1
+    cache["secciones_leidas"] = cache.get("secciones_leidas", 0) + stats["secciones"]
     cache["actualizado"] = datetime.now().isoformat(timespec="minutes")
     save_cache(p, cache)
     stats["fallas"] = list(dict.fromkeys(b.failures))[:5] + \
