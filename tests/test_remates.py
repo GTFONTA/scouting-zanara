@@ -143,6 +143,7 @@ def test_update_first_run_then_incremental(tmp_path):
 class _Resp:
     def __init__(self, status, text):
         self.status_code, self.text = status, text
+        self.content, self.headers = text.encode("utf-8"), {"content-type": "text/html"}
 
 
 class _Session:
