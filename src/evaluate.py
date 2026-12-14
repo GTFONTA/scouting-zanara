@@ -393,6 +393,16 @@ def _evaluate_products(r: dict, cfg: dict, normativa: dict, medians: dict) -> di
     if s < cfg["zonificacion"]["superficie_min_prefiltro"]:
         out["motivo_descarte"] = "superficie_menor_prefiltro"
         return out
+    # barrio cerrado (Gonzalo, 12/12/2026): the lot only serves for one house, unless the listing says explicitly that
+    # it is a macrolote or enabled for multifamiliar (src/barrios_cerrados.py)
+    enabled = r.get("_habilitado") or ""
+    if r.get("barrio_cerrado"):
+        if not enabled:
+            out["motivo_descarte"] = "barrio_cerrado_unifamiliar"
+            return out
+        r.setdefault("flags_extra", []).append("barrio_cerrado_habilitado")
+        r.setdefault("alertas", []).append(f"barrio_cerrado_habilitado ({r['barrio_cerrado']}; el aviso dice "
+                                           f"\"{enabled}\": verificar el reglamento del barrio)")
     # _cand: the zone name of the plan the row came from (Ca1C of the plan is the Ca1-AC row), for the parcel shares
     rows = [{**row, "_cand": z} for z in (r.get("zonas_candidatas") or "").split(",") if z for row in normativa.get(z, [])]
     lat, lon = r.get("lat_usada") or r.get("lat"), r.get("lon_usada") or r.get("lon")
@@ -404,7 +414,17 @@ def _evaluate_products(r: dict, cfg: dict, normativa: dict, medians: dict) -> di
             return True
         cap = heights.cap(x["zona"], r.get("localidad"), lat, lon) if heights else None
         return bool(cap and cap["en_poligono"] and not cap["sin_multifamiliar"] and cap["pb"] >= 3)
+    outside = [x for x in rows if not in_sector(x)]
     rows = [x for x in rows if in_sector(x)]
+    if not rows and outside and enabled:
+        # Tigre R1a / R3b outside the 4448 sectors (UrbaSIG: barrio cerrado) whose listing says it is enabled for more
+        # than one house: evaluated with the planilla R1 / R3 instead of discarded (Gonzalo, 12/12/2026)
+        rows = outside
+        if "barrio_cerrado_habilitado" not in r.setdefault("flags_extra", []):
+            r["flags_extra"].append("barrio_cerrado_habilitado")
+        r.setdefault("alertas", []).append(f"zona_de_barrio_cerrado_habilitada ({', '.join(x['zona'] for x in outside)} "
+                                           f"fuera de los sectores de la Ord. 4448; el aviso dice \"{enabled}\": "
+                                           "verificar el reglamento del barrio)")
     # Vicente López (Gonzalo, 30/11/2026): the U14 rows only for sheds, the U13 row by its formula and size range
     shed = r.get("tipologia") == "galpon" or \
         (r.get("tipologia") != "casa" and bool(INDUSTRIAL.search(r.get("titulo") or "")))

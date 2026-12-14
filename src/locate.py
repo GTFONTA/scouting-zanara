@@ -42,6 +42,29 @@ def _street_tokens(s: str) -> frozenset:
     return frozenset(w for w in words if w not in _STREET_NOISE and len(w) > 1)
 
 
+def mark_generic_pins(rows: list[dict], z: dict) -> int:
+    """Pins the portal gives to many listings without an address (Zonaprop: Tigre centro for lots of Villanueva and
+    Nordelta): r["pin_generico"] = True, and the listing is placed by its address, street or barrio instead.
+    A point is generic if listings of `pin_generico_min_calles` different streets share it (padron.generic_pins), or
+    `pin_generico_min_avisos` different addresses of `pin_generico_min_barrios` different barrios. Returns how many."""
+    from .padron import generic_pins
+    pins = generic_pins(rows, z.get("pin_generico_min_calles", 3))
+    by_pin = {}
+    for r in rows:
+        if r.get("lat") is not None and r.get("lon") is not None:
+            by_pin.setdefault((round(float(r["lat"]), 5), round(float(r["lon"]), 5)), []).append(r)
+    for k, group in by_pin.items():
+        if len({_plain(r.get("direccion") or "") for r in group}) >= z.get("pin_generico_min_avisos", 4) and \
+                len({_plain(r.get("barrio") or "") for r in group}) >= z.get("pin_generico_min_barrios", 3):
+            pins.add(k)
+    n = 0
+    for k in pins:
+        for r in by_pin.get(k, []):
+            r["pin_generico"] = True
+            n += 1
+    return n
+
+
 def load_normativa(cfg: dict) -> dict[str, list[dict]]:
     """Zone name of the layer -> its rows in normativa_zonas.csv (C.O.U. T.O. 2022), through alias_zonas."""
     p = cfg["productos"]
@@ -83,6 +106,7 @@ class Locator:
             by_name.setdefault(f["properties"]["nombre"], []).append(transform(_TO_M, shape(f["geometry"])))
         self.streets = {name: (_street_tokens(name), unary_union(parts)) for name, parts in by_name.items()}
         self._last_nominatim = 0.0
+        self.barrios_cerrados = None        # main.py sets it (src/barrios_cerrados.py): a named barrio places a listing
 
     # ---------- helpers ----------
     def fot(self, zona):
@@ -160,7 +184,10 @@ class Locator:
     def locate(self, r: dict) -> dict:
         out = {"flag_confianza": "", "barrio_usado": ""}
         lat, lon = r.get("lat"), r.get("lon")
-        exact = (r.get("direccion_visibilidad") or "EXACT").upper() == "EXACT"
+        exact = (r.get("direccion_visibilidad") or "EXACT").upper() == "EXACT" and not r.get("pin_generico")
+        if r.get("pin_generico"):
+            r.setdefault("alertas", []).append("pin_generico (el mismo punto en avisos de calles o barrios distintos: "
+                                               "se ubica por la dirección, la calle o el barrio)")
         if lat is not None and exact and not self._inside(lat, lon):
             if self._misplaced_pin(r, lat, lon):
                 r.setdefault("alertas", []).append("pin_del_portal_fuera_del_partido")
@@ -173,7 +200,7 @@ class Locator:
             if not self.partido_strict.contains(Point(_TO_M(lon, lat))):
                 r.setdefault("alertas", []).append("pin_en_el_borde_del_partido")
         else:
-            if lat is not None:
+            if lat is not None and not r.get("pin_generico"):
                 r.setdefault("alertas", []).append("coordenadas_no_exactas_en_portal")
             address = r.get("direccion") or ""
             # without a street number the geocoder returns an arbitrary point of the street: use the barrio
@@ -189,7 +216,15 @@ class Locator:
             if out["fot_usado"] is not None:
                 return out
             r.setdefault("alertas", []).append("sin_zona_cercana_se_usa_barrio")
-        return self._by_street(r, out) or self._by_barrio(r, out)
+        res = self._by_street(r, out) or self._by_barrio(r, out)
+        if res.get("motivo_descarte") == "sin_ubicacion" and r.get("pin_generico") and r.get("lat") is not None:
+            # nothing better than the shared pin (often the barrio's own pin, e.g. Villanueva): keep it, as approximate
+            res.pop("motivo_descarte")
+            res.update(self.zone_at(r["lat"], r["lon"]))
+            res.update(flag_confianza="aproximada_barrio", barrio_usado="pin del portal", lat_usada=r["lat"],
+                       lon_usada=r["lon"])
+            r.setdefault("alertas", []).append("pin_generico_sin_alternativa (se usa el pin del portal)")
+        return res
 
     def _misplaced_pin(self, r: dict, lat: float, lon: float) -> bool:
         """Mercado Libre sometimes drops the pin just outside the partido for a listing that states a
@@ -255,8 +290,13 @@ class Locator:
         return out
 
     def _by_barrio(self, r: dict, out: dict) -> dict:
-        """Fallback: max FOT of the zones touching the barrio/localidad (never lose an opportunity)."""
-        name, poly = self._barrio_polygon(r.get("barrio") or r.get("direccion") or "")
+        """Fallback: max FOT of the zones touching the barrio/localidad (never lose an opportunity).
+        A barrio cerrado the listing names (its OSM polygon) goes first: it's smaller than the localidad."""
+        name, poly = self.barrios_cerrados.polygon(r) if self.barrios_cerrados else (None, None)
+        if poly is not None and not any(self.fot(z) is not None for g, z in self.zones if g.intersects(poly)):
+            poly = None                       # only zones without FOT around (CC): the localidad, as before
+        if poly is None:
+            name, poly = self._barrio_polygon(r.get("barrio") or r.get("direccion") or "")
         if poly is None:
             out["motivo_descarte"] = "sin_ubicacion"
             return out
@@ -272,7 +312,9 @@ class Locator:
 
     def localidad(self, r: dict) -> str:
         """Localidad of a listing (for the small-lot comparables): from its point, else from the barrio text."""
-        lat, lon = r.get("lat_usada") or r.get("lat"), r.get("lon_usada") or r.get("lon")
+        lat, lon = r.get("lat_usada"), r.get("lon_usada")
+        if lat is None and not r.get("pin_generico"):          # before locating: the portal's pin, if it's a real one
+            lat, lon = r.get("lat"), r.get("lon")
         if lat is not None and lon is not None:
             p = Point(_TO_M(lon, lat))
             for name, poly in self.barrios.items():

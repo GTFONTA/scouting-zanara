@@ -1,0 +1,133 @@
+# Barrios cerrados y clubes de campo de Tigre (Gonzalo, 12/12/2026).
+# Un lote en un barrio cerrado solo sirve para una casa: no se evalúa ningún producto, salvo que el aviso diga
+# explícitamente que es un macrolote o que está habilitado para multifamiliar (productos.barrios_cerrados).
+#
+# nombres: se reconocen en el barrio que informa el portal (palabra entera, sin "Barrio", acentos ni mayúsculas)
+#   y en el título o la dirección precedidos de "barrio", "country", "club de campo", "Nordelta" o "Villanueva".
+#   Los que también están dibujados en OpenStreetMap se usan además como polígono (tools/barrios_cerrados_osm.py).
+# a_confirmar: NO se aplican; están acá para que Gonzalo diga si son cerrados (pasarlos a nombres).
+# excluir_osm: polígonos que OSM marca como cerrados pero no son barrios de lotes (complejos de departamentos, clubes).
+
+osm_area: "Partido de Tigre"
+
+nombres:
+  # Nordelta (cada barrio es cerrado; el Centro y los macrolotes del Plan Director no)
+  - los lagos
+  - la isla
+  - el golf
+  - lagos del golf
+  - el yacht
+  - yacht nautico
+  - los castores
+  - castores
+  - las caletas
+  - caletas
+  - cabos del lago
+  - los cabos del lago
+  - barrancas del lago
+  - la alameda
+  - las glorietas
+  - glorietas
+  - los alisos
+  - alisos
+  - los sauces
+  - los tilos
+  - castanos
+  - los castanos
+  - portezuelo
+  - virazon
+  - tipas
+  - los puentes
+  - puentes
+  - carpinchos
+  - san fermin
+  - san andres
+  - la laguna
+  - marinas del yacht
+  - el palmar
+  # Villanueva
+  - santa catalina
+  - san marco
+  - san benito
+  - san gabriel
+  - san rafael
+  - san francisco
+  - san isidro labrador
+  - san agustin
+  - santa clara
+  - santa teresa
+  - santa ana
+  - san juan
+  - laguna grande
+  - bahia villanueva
+  - albanueva
+  - isla del este
+  # resto del partido
+  - club de campo hacoaj
+  - hacoaj
+  - marinas h
+  - santa barbara
+  - santa maria de tigre
+  - barrancas de santa maria
+  - barrancas de san jose
+  - talar del lago
+  - talar del lago i
+  - talar del lago ii
+  - pacheco golf
+  - pacheco golf club
+  - boat center
+  - isla santa monica
+  - isla del sol
+  - la comarca
+  - el encuentro
+  - laguna del sol
+  - lagos del norte
+  - rincon de la costa
+  - bello horizonte
+  - altamira
+  - el atardecer
+  - benavidez greens
+  - los ombues
+  - los ceibos
+  - el viejo vivero
+  - solares del talar
+  - barbarita
+  - san patricio
+  - alvear de benavidez
+  - estancia alvear
+  - vistas del golf
+  - milberg town
+  - green point village
+  - antares
+  - jacaranda
+  - santa marina
+
+a_confirmar:
+  - silvestre
+  - casuarinas
+  - valle claro
+  - la colina
+  - gaviotas
+  - el abra
+  - san jorge
+  - san pedro
+  - la arboleda
+  - lomas de benavidez
+  - altos de pacheco
+  - altos de benavidez
+  - vila marina
+  - marinas golf
+  - tigre joven
+  - las glorias
+  - el talar de pacheco
+
+excluir_osm:
+  - quiartier nordelta
+  - miradores de la bahia
+  - paseo de la bahia studios
+  - terrazas de la bahia
+  - casas del sendero
+  - lago del sendero
+  - sendero
+  - chateau portal
+  - pinar de tigre

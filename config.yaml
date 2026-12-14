@@ -126,6 +126,12 @@ zonificacion:
   # con localidad de San Isidro, se toma como error de carga y se ubica por calle/localidad.
   # (Dentro del partido sus pines son buenos: en 603 inmuebles publicados en ambos portales, mediana 5 m.)
   portales_pin_fuera_revisar: [mercadolibre]
+  # Pin genérico (Gonzalo, 12/12/2026): el portal pone el mismo punto a avisos sin dirección (Zonaprop: 85 avisos de
+  # Tigre en Tigre centro, de Villanueva, Nordelta y el Delta). Un punto compartido por avisos de 3 calles distintas,
+  # o por 4 direcciones distintas de 3 barrios distintos, no se usa: el aviso se ubica por dirección, calle o barrio.
+  pin_generico_min_calles: 3
+  pin_generico_min_avisos: 4
+  pin_generico_min_barrios: 3
   distancia_max_pin_fuera_m: 1500
 
 portales:

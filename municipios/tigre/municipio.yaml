@@ -37,6 +37,18 @@ productos:
   dos_zonas:                       # Gonzalo, 30/11/2026: esquina elige zona (art. 53 I); el resto, prorrateo y "casi"
     esquina_elige: "Código art. 53 I"
     prorrateo: "el Código de Tigre solo regula la esquina en dos zonas (arts. 53 I y 67): prorrateo por superficie"
+  barrios_cerrados:                # Gonzalo, 12/12/2026: un lote de barrio cerrado solo sirve para una casa (src/barrios_cerrados.py)
+    lista: municipios/tigre/barrios_cerrados.yaml
+    geojson: municipios/tigre/barrios_cerrados.geojson   # python tools/barrios_cerrados_osm.py tigre
+    poligono_margen_m: 25          # el pin, al menos a 25 m del borde del polígono (OSM dibuja San Rafael hasta la Ruta 26)
+    poligono_sup_max_m2: 3000      # un lote de 3.000 m² o más no se marca por el polígono, solo por el nombre o el texto
+    # en el título o la dirección (no en la descripción: "a metros de barrios cerrados" no lo ubica adentro)
+    patron_texto: "barrio (cerrado|privado)|\\bb(°|º|\\.)? ?(cerrado|privado)\\b|(?<!estilo )countr(y|ies)|club de campo|barrio n[aá]utico|barrio eco ?n[aá]utico"
+    # solo se evalúa si el aviso dice explícitamente que admite más que una casa: en el título, o con una frase más
+    # estricta en la descripción (una casa de San Benito decía "uso mixto" en la descripción)
+    patron_habilitado: "macro ?-?lote|multifamiliar|apto (edificio|departamentos|dptos|torre|condominio|propiedad horizontal)|lote comercial|uso (comercial|mixto)"
+    patron_habilitado_descripcion: "macro ?-?lote|apto (para )?(desarrollo )?multifamiliar|habilitado para (multifamiliar|edificio|departamentos)|apto (edificio|departamentos|torre|condominio)"
+    nombres_sueltos: [hacoaj, albanueva, virazon, portezuelo, barbarita]   # una palabra, pero inconfundibles
   premio_ley_8912:                 # Gonzalo, 14/11/2026: usar los premios del Art. 47 cuando sea factible aplicarlos
     parcelas_min: 2                # lote de al menos 2 parcelas mínimas (y 2 frentes mínimos si se conoce el frente)
   comparables:
@@ -61,7 +73,8 @@ productos:
       dos_frentes: "esquina o doble frente: más frente a la calle que el informado"
       proyecto_aprobado_previo: "Ord. 4448/26 art. 17.1: un expediente anterior al 05/11/2025 o una factibilidad otorgada conservan la norma anterior (más altura): verificar"
       solo_en_sector_4448: "R1a / R3b evaluado con la planilla R1 / R3 por estar en un sector con altura de la Ord. 4448 (arts. 4 y 5): verificar que no sea parte de un barrio cerrado"
-      verificar_reglamento_nordelta: "zona de Nordelta (Plan Director Ord. 1297/92): verificar el reglamento del barrio y el plan de Nordelta"
+      barrio_cerrado_habilitado: "barrio cerrado o club de campo: el aviso dice que admite más de una casa (macrolote o multifamiliar): verificar el reglamento del barrio (Gonzalo, 12/12/2026)"
+      verificar_reglamento_nordelta:"zona de Nordelta (Plan Director Ord. 1297/92): verificar el reglamento del barrio y el plan de Nordelta"
       verificar_plan_centro_civico: "Centro Cívico de Nordelta (UM2, Ord. 4448 art. 11, PB+12): indicadores de UR 1 C hasta leer las Ord. 3982/22, 4077/23 y 4126/23"
       agrupadas_art_71: "agrupadas con acceso común: 1 vivienda cada 400 m² con agua y cloaca, 600 con uno, 800 sin ellos (Código art. 71); calle interna de 7,50 m"
       cesion_ley_8912: "loteo: cesión de hasta 10% de verde y 4% de equipamiento (Ley 8912 art. 56), calles de 15 m y manzanas de 7.500 m² (Código arts. 21 y 23)"

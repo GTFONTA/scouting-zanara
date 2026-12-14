@@ -371,3 +371,19 @@ Las fuentes nuevas están al final.
   - Código 1894/96: arts. 13–27, 50, 59–61, 65 y 70–71, y Anexo del Delta 2.2.1.2;
   - Ord. 4448/26: definiciones y arts. 2–12;
   - Decreto 165/08.
+
+## 11. Barrios cerrados y pin genérico (Gonzalo, 12/12/2026)
+
+**Problema.** En la corrida del 03/12 salían como oportunidad muchos lotes unifamiliares de barrios cerrados: Santa Catalina, San Marco y San Benito en Villanueva, Hacoaj, Santa Bárbara y Laguna del Sol, entre otros. A Gonzalo solo le interesan, dentro de un barrio cerrado, los macrolotes o los lotes habilitados para multifamiliar. Había dos causas:
+- **Pin genérico de Zonaprop.** 85 avisos sin dirección tenían el mismo punto de Tigre centro (-34,4251 / -58,5797), en zona R6, y se tomaban como ubicación `exacta`. Ahí había 64 de las 592 oportunidades.
+- **Zona de afuera.** UrbaSIG marca como R1a ("Barrio Cerrado") solo algunos barrios. Muchos quedan dentro de polígonos R6, RM1, Tr o C4c, y además se toma la zona más favorable a 30 m.
+
+**Regla.** Un aviso en un barrio cerrado no da ningún producto. Solo se evalúa si dice explícitamente que admite más de una casa ("macrolote", "apto multifamiliar"…); en ese caso lleva el flag `barrio_cerrado_habilitado`. Cómo se detecta el barrio cerrado y cómo se ubica un pin genérico está en `CLAUDE.md` (Decisiones) y en `src/barrios_cerrados.py`.
+
+**Efecto sobre la corrida del 03/12.** Se compara con la misma corrida reprocesada sin la regla:
+- `runs/tigre/2026-12-03_0000_bc_control`: sin la regla;
+- `runs/tigre/2026-12-03_0000_bc_nuevo`: con la regla.
+
+**Mantenimiento.**
+- La lista está en `municipios/tigre/barrios_cerrados.yaml`. Los nombres de `a_confirmar` no se aplican hasta que Gonzalo diga si son cerrados.
+- Si se agregan barrios, volver a correr `python tools/barrios_cerrados_osm.py tigre`.

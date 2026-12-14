@@ -21,7 +21,8 @@ from .config import DEFAULT_MUNICIPIO, ROOT, load_config, path
 from .dedupe import dedupe, share_front, share_surface
 from .evaluate import address_unknown, evaluate, front_matters, lot_product, sections
 from .flags import flags
-from .locate import Locator
+from .barrios_cerrados import BarriosCerrados
+from .locate import Locator, mark_generic_pins
 from .normalize import FIELDS, dollar_health, from_mercadolibre, from_zonaprop, normalize
 
 COLUMNS = FIELDS + [
@@ -44,7 +45,9 @@ COLUMNS = FIELDS + [
     # Fase 6 (parcela.activo): the cadastral parcel of the listing, found from its pin and its address
     "ubicacion_catastral", "zonas_parcela", "candidatas_catastro", "street_view_candidatas", "superficie_distinta_catastro",
     "m2_calculadora", "fot_calculadora", "tope_calculadora", "calculadora",
-] + englobamiento.COLUMNS + ["multifamiliar_estado"] + ranking.COLUMNS
+] + englobamiento.COLUMNS + ["multifamiliar_estado"] + ranking.COLUMNS + [
+    "barrio_cerrado",       # Gonzalo, 12/12/2026: why the listing is in a barrio cerrado (src/barrios_cerrados.py)
+]
 MAPPERS = {"zonaprop": from_zonaprop, "mercadolibre": from_mercadolibre}
 
 
@@ -107,7 +110,7 @@ class _Parcels:
             self.minor.append(f"API Georef sin respuesta ({type(e).__name__}): se buscó en la calle entera")
 
     def generic_pin(self, r: dict) -> bool:
-        return r.get("lat") is not None and (round(float(r["lat"]), 5), round(float(r["lon"]), 5)) in self.generic
+        return bool(r.get("pin_generico")) or r.get("lat") is not None and (round(float(r["lat"]), 5), round(float(r["lon"]), 5)) in self.generic
 
     def apply(self, r: dict, locator) -> bool:
         """True if the parcel is confirmed and its zone replaces the pin's."""
@@ -200,6 +203,8 @@ def process(items_by_portal: dict[str, list[dict]], cfg: dict, comps_history: li
     With productos.activo the cadastre's state is added to `health`; the dollar API's too, if it failed."""
     z, c, p = cfg["zonificacion"], cfg["criterio"], cfg["productos"]
     locator = Locator(cfg)
+    gated = BarriosCerrados(cfg)
+    locator.barrios_cerrados = gated if gated.on else None
     cadastre = Catastro(cfg) if p["activo"] else None
     parcels = _Parcels(cfg) if (cfg.get("parcela") or {}).get("activo") else None
     normalized, seen = [], set()
@@ -211,6 +216,9 @@ def process(items_by_portal: dict[str, list[dict]], cfg: dict, comps_history: li
             seen.add(r["id"])
             normalized.append(r)
     share_surface(normalized, cfg)                   # a lot corrected from one publication's text serves the others
+    n_generic = mark_generic_pins(normalized, z)
+    if n_generic:
+        print(f"pines genéricos: {n_generic} avisos con un punto compartido por calles o barrios distintos")
     if parcels:
         parcels.prepare(normalized)
     comps, medians = [], {}
@@ -233,6 +241,9 @@ def process(items_by_portal: dict[str, list[dict]], cfg: dict, comps_history: li
             r.update(loc)
         if parcels and not r["motivo_descarte"]:
             parcels.apply(r, locator)
+        if gated.on and not r["motivo_descarte"]:
+            r["barrio_cerrado"] = gated.detect(r)
+            r["_habilitado"] = gated.enabled_text(r)     # "macrolote", "apto multifamiliar"... ('' if it doesn't say)
         if p["activo"] and not r["motivo_descarte"]:
             r["localidad"] = locator.localidad(r)
             if parcels:
