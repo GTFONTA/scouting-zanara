@@ -366,7 +366,8 @@ def update(cfg: dict, root: Path, log=print, boletin: Boletin | None = None) -> 
         if kind == "judicial":
             stats["judiciales"] += 1
             stats["remates_nuevos"] += n
-            log(f"  sección {sid}: judicial del {iso}, {n} remates nuevos del partido")
+            ne = cache["secciones_judiciales"][str(sid)]["edictos"]
+            log(f"  sección {sid}: judicial del {iso}, {ne} edictos, {n} remates nuevos del partido")
         return iso
 
     # a first run that read nothing (14/12/2026: PDFs read as HTML) doesn't count as a starting point
