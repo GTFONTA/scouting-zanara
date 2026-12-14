@@ -159,3 +159,30 @@ def test_page_without_boletin_text_is_a_failure_not_silence():
     assert b.get(1) is None and "no trae el texto del Boletín" in b.failures[0]
     ok = remates.Boletin({"url_seccion": "https://bo/{id}"}, session=_Session(_Resp(200, "<p>menú</p>" * 50 + "<p>" + PAGE + "</p>")))
     assert ok.get(1) is not None
+
+
+def test_pdf_section_two_columns_with_page_headers(tmp_path):
+    """The Boletín serves each section as a PDF (HTTP 200, application/pdf, seen on Gonzalo's PC 14/12/2026)."""
+    import pytest
+    rl = pytest.importorskip("reportlab")                     # only to build the sample PDF
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import BaseDocTemplate, Frame, PageTemplate, Paragraph
+    assert rl
+    w, h = A4
+    pdf = tmp_path / "bo.pdf"
+    doc = BaseDocTemplate(str(pdf), pagesize=A4)
+
+    def header(c, d):
+        c.setFont("Helvetica", 8)
+        c.drawString(30, h - 40, "BOLETÍN OFICIAL DE LA PROVINCIA DE BUENOS AIRES")
+        c.drawString(30, h - 50, "La Plata > lunes 06 de octubre de 2025")
+        c.drawString(30, h - 60, f"SECCIÓN JUDICIAL > página {d.page}")
+    doc.addPageTemplates([PageTemplate(frames=[Frame(30, 40, (w - 70) / 2, h - 120),
+                                               Frame(40 + (w - 70) / 2, 40, (w - 70) / 2, h - 120)], onPage=header)])
+    doc.build([Paragraph(e.replace("\n", " ")) for e in [LOTE, DEPTO, MITAD, TIGRE, AUTO] * 6])
+    text = remates.response_text(pdf.read_bytes(), "application/pdf")
+    cache = {"ultimo_id": None, "remates": {}, "secciones_judiciales": {}}
+    assert remates.ingest(cache, 1, text, "097") == ("judicial", "2025-10-06", 3)
+    lote = [r for r in cache["remates"].values() if not r["problema_unidad"]]
+    assert len(lote) == 1 and lote[0]["fin"] == "2025-10-23" and "página" not in lote[0]["texto"]

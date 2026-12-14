@@ -4,3 +4,4 @@ shapely>=2.0
 pyproj>=3.6
 gspread>=6.0
 google-auth>=2.0
+pypdf>=4.0              # remates: el Boletín Oficial sirve cada sección como PDF

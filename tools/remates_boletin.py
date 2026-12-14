@@ -5,13 +5,12 @@ Usage:
     python tools/remates_boletin.py --mapa          # además regenera el mapa de la última corrida con los remates
     python tools/remates_boletin.py --mapa --copiar # ... y deja la copia fechada en la carpeta de Drive
     python tools/remates_boletin.py --diagnostico 14150
-                                                    # baja UNA sección y la guarda tal cual en runs/diagnostico boletin/
-    python tools/remates_boletin.py --archivo "C:/ruta/seccion judicial.html" --id 15000
+                                                    # baja UNA sección (PDF) y la guarda en runs/diagnostico boletin/
+    python tools/remates_boletin.py --archivo "C:/ruta/seccion judicial.pdf" --id 15000
                                                     # lee una sección guardada a mano desde el navegador
 Output: data/cache_remates.json (fuera de git) y, con --mapa, el mapa con la capa "Remates judiciales".
 """
 
-import re
 import sys
 from pathlib import Path
 
@@ -30,25 +29,30 @@ def main() -> None:
         r = remates.Boletin(c["boletin"]).raw(sid)
         out = ROOT / "runs" / "diagnostico boletin"
         out.mkdir(parents=True, exist_ok=True)
-        (out / f"seccion {sid}.html").write_text(r.text, encoding="utf-8")
-        text = remates.html_to_text(r.text)
+        ctype = r.headers.get("content-type", "")
+        ext = "pdf" if "pdf" in ctype or r.content[:5] == b"%PDF-" else "html"
+        (out / f"seccion {sid}.{ext}").write_bytes(r.content)
+        text = remates.response_text(r.content, ctype)
         (out / f"seccion {sid}.txt").write_text(text, encoding="utf-8")
         kind, iso = remates.section_info(text)
-        print(f"URL: {r.url}\nHTTP {r.status_code} · {r.headers.get('content-type')} · {len(r.text)} caracteres de HTML, "
+        print(f"URL: {r.url}\nHTTP {r.status_code} · {r.headers.get('content-type')} · {len(r.content)} bytes ({ext}), "
               f"{len(text)} de texto")
         print(f"sección: {kind or 'no encontrada'} · fecha: {iso or 'no encontrada'} · "
               f"edictos separados: {len(remates.split_edictos(text))}")
-        print("scripts y direcciones de datos en la página:")
-        for u in sorted(set(re.findall(r"""(?:src|href|fetch\(|url:)\s*=?\s*["']([^"']+)["']""", r.text)))[:40]:
-            print(f"  {u}")
+        print("primeros renglones del texto:")
+        for ln in text.splitlines()[:12]:
+            print(f"  {ln[:110]}")
         print(f"guardado en: {out}")
         return
     if "--archivo" in argv:
         f = Path(argv[argv.index("--archivo") + 1])
         sid = int(argv[argv.index("--id") + 1]) if "--id" in argv else 0
         cache = remates.load_cache(ROOT / c["cache"])
-        page = f.read_text(encoding="utf-8", errors="replace")
-        text = remates.html_to_text(page) if "<" in page[:2000] else page
+        raw = f.read_bytes()
+        if raw[:5] == b"%PDF-" or f.suffix.lower() in (".html", ".htm"):
+            text = remates.response_text(raw, "application/pdf" if raw[:5] == b"%PDF-" else "text/html")
+        else:
+            text = raw.decode("utf-8", errors="replace")
         kind, iso, n = remates.ingest(cache, sid, text, c["partido"])
         remates.save_cache(ROOT / c["cache"], cache)
         print(f"{f.name}: sección {kind or '?'} del {iso or '?'}, {len(remates.split_edictos(text))} edictos, "

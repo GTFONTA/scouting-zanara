@@ -74,6 +74,26 @@ def html_to_text(page: str) -> str:
 SECTION_HEADER = re.compile(r"seccion\s+([a-z]+)\s*>\s*pagina")
 
 
+def pdf_to_text(data: bytes) -> str:
+    """Text of a PDF (the Boletín serves each section as a PDF at /secciones/<id>/ver), page by page."""
+    import io
+    from pypdf import PdfReader
+    pages = []
+    for pg in PdfReader(io.BytesIO(data)).pages:
+        try:
+            pages.append(pg.extract_text() or "")
+        except Exception:                                  # noqa: BLE001 - one bad page doesn't lose the section
+            pages.append("")
+    return "\n".join(pages)
+
+
+def response_text(content: bytes, content_type: str) -> str:
+    """Text of a Boletín response: PDF (what it serves) or HTML (kept just in case it changes)."""
+    if "pdf" in (content_type or "").lower() or content[:5] == b"%PDF-":
+        return pdf_to_text(content)
+    return html_to_text(content.decode("utf-8", errors="replace"))
+
+
 def section_info(text: str) -> tuple[str, str | None]:
     """('judicial' | 'oficial' | ..., 'AAAA-MM-DD' or None) from the page header ("SECCIÓN JUDICIAL > página 1",
     "La Plata > lunes 06 de octubre de 2025"), wherever it is on the page (menus may come first)."""
@@ -85,6 +105,15 @@ def section_info(text: str) -> tuple[str, str | None]:
     if d and d.group(2) in MONTHS:
         iso = date(int(d.group(3)), MONTHS[d.group(2)], int(d.group(1))).isoformat()
     return kind, iso
+
+
+FURNITURE = re.compile(r"^\s*(?:bolet[ií]n oficial de la provincia de buenos aires.*|la plata\s*>.*|"
+                       r"secci[oó]n\s+\w+\s*>\s*p[aá]gina\s*\d+.*)$", re.I | re.M)
+
+
+def strip_page_furniture(text: str) -> str:
+    """Drops the running header of every PDF page, which otherwise lands in the middle of an edicto."""
+    return FURNITURE.sub("", text)
 
 
 def split_edictos(text: str) -> list[str]:
@@ -258,11 +287,15 @@ class Boletin:
         if r.status_code != 200:
             self.failures.append(f"{url}: HTTP {r.status_code}")
             return None
-        text = html_to_text(r.text)
+        try:
+            text = response_text(r.content, r.headers.get("content-type", ""))
+        except Exception as e:                               # noqa: BLE001 - noted as a failure
+            self.failures.append(f"{url}: no se pudo leer el PDF ({type(e).__name__}: {e})")
+            return None
         if SECTION_HEADER.search(fold(text)):
             return text
         self.failures.append(f"{url}: la página respondió pero no trae el texto del Boletín "
-                             f"({len(r.text)} caracteres; ver python tools/remates_boletin.py --diagnostico {sid})")
+                             f"({len(r.content)} bytes; ver python tools/remates_boletin.py --diagnostico {sid})")
         return None
 
     def raw(self, sid: int):
@@ -298,7 +331,7 @@ def ingest(cache: dict, sid: int, text: str, partido: str) -> tuple[str, str | N
     kind, iso = section_info(text)
     if kind != "judicial":
         return kind, iso, 0
-    edictos = split_edictos(text)
+    edictos = split_edictos(strip_page_furniture(text))
     n = 0
     for e in edictos:
         r = parse_remate(e, partido)
