@@ -154,27 +154,32 @@ def _first(pattern: str, text: str, flags=re.I, group: int = 1, limit: int = 220
     return re.sub(r"\s+", " ", m.group(group)).strip()[:limit] if m else ""
 
 
+PARTIDA_WORD = r"(?:partidas?|pda\.?)\s*(?:inmobiliarias?)?\s*(?:n[°ºo1]?\.?|nros?\.?|numeros?)?\s*[:.]?\s*"
+NUM = r"(\d{1,3}(?:\.\d{3})+|\d{3,7})"
+
+
 def partidas(text: str, partido: str) -> list[str]:
     """Partidas inmobiliarias of the edicto as padrón `pda` (partido 3 digits + number 6 digits, no check digit).
-    Formats seen: '097-059885-5', 'Partida 059885 (097)', 'partida inmobiliaria 97-59885'. A bare number is
-    taken as of `partido` only if the edicto names that partido."""
+    Formats seen in the Boletín (14/12/2026): 'Partida Inmobiliaria: 032-016309-9', 'Partida 059885 (097)',
+    'Pda. Inmobiliaria 26.473 del partido de Chascomús (027)', 'Partida 183.594' (partido named elsewhere).
+    A number without its partido is taken as of the partido the edicto names with its code, or as of `partido`
+    if the edicto names San Isidro (097)."""
     f = fold(text)
     found = []
-    for m in re.finditer(r"partidas?\s*(?:inmobiliarias?|municipal(?:es)?)?\s*(?:n[°ºo.]*|nros?\.?|numeros?)?\s*[:.]?\s*"
-                         r"(\d{2,3})\s*[-/.]\s*(\d{3,7})", f):
-        if "municipal" in m.group(0):
-            continue
-        found.append(m.group(1).zfill(3) + m.group(2).zfill(6))
-    for m in re.finditer(r"partidas?\s*(?:inmobiliarias?)?\s*(?:n[°ºo.]*)?\s*[:.]?\s*(\d{3,7})\s*\(\s*(\d{2,3})\s*\)", f):
-        found.append(m.group(2).zfill(3) + m.group(1).zfill(6))
+    for m in re.finditer(PARTIDA_WORD + r"(\d{2,3})\s*-\s*" + NUM, f):
+        found.append(m.group(1).zfill(3) + m.group(2).replace(".", "").zfill(6))
+    for m in re.finditer(PARTIDA_WORD + NUM + r"\s*\(\s*(\d{2,3})\s*\)", f):
+        found.append(m.group(2).zfill(3) + m.group(1).replace(".", "").zfill(6))
     if not found:
-        for m in re.finditer(r"partidas?\s*(?:inmobiliarias?)?\s*(?:n[°ºo.]*)?\s*[:.]?\s*(\d{3,7})\b", f):
-            found.append("NOPARTIDO" + m.group(1).zfill(6))
+        code = re.search(r"partido\s+de\s+[a-z .']{2,40}?\(\s*(\d{3})\s*\)", f)
+        code = code.group(1) if code else (partido if partido == "097" and
+                                           re.search(r"partido de san isidro|\(097\)|partido 097", f) else "")
+        for m in re.finditer(PARTIDA_WORD + NUM + r"(?!\s*-)", f):
+            if code:
+                found.append(code + m.group(1).replace(".", "").zfill(6))
     out = []
     for p in found:
-        if p.startswith("NOPARTIDO"):
-            p = partido + p[9:] if re.search(r"partido de san isidro|\(097\)|partido 097", f) else ""
-        if p and p not in out:
+        if len(p) == 9 and p not in out:
             out.append(p)
     return out
 

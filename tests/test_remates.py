@@ -195,3 +195,12 @@ def test_a_first_run_that_read_nothing_is_not_a_starting_point(tmp_path):
     remates.save_cache(tmp_path / "data" / "c.json", {"ultimo_id": 100, "remates": {}, "secciones_judiciales": {}})
     st = remates.update(cfg, tmp_path, log=lambda *_: None, boletin=FakeBoletin(cfg["remates"]["boletin"]))
     assert st["judiciales"] == 1 and st["secciones"] == 5           # read back from the top, not forward from 100
+
+
+def test_partida_formats_seen_in_the_boletin():
+    """As written in the Sección Judicial of 14/12/2026 (numbers changed)."""
+    assert remates.partidas("Matrícula 12.932, Pda. Inmobiliaria 26.473 del partido de Chascomús (027)", "097") \
+        == ["027026473"]
+    assert remates.partidas("Partida Inmobiliaria: 097-016309-9, partido de San Isidro", "097") == ["097016309"]
+    assert remates.partidas("Partida Inmobiliaria: 000772 (081), sito en Italia s/n", "097") == ["081000772"]
+    assert remates.partidas("Partido de San Isidro. Partida 183.594. Matrícula 201.539", "097") == ["097183594"]
