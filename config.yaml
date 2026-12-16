@@ -362,3 +362,11 @@ remates:
     timeout_s: 60
     huecos_max: 3                  # ids seguidos sin sección que se toleran al buscar la última
     fallas_seguidas_max: 8         # ids seguidos sin sección para dar por terminada la lectura
+  portal:
+    # Portal de subastas electrónicas de la Suprema Corte (Gonzalo 16/12/2026: fuente principal; el Boletín queda de
+    # complemento). Ac. 3604: toda subasta se publica ahí al menos 10 días hábiles antes de la puja.
+    url_base: "https://subastas.scba.gov.ar"
+    detalle_conocido: [4915, 5382]   # fichas que existen, para el diagnóstico
+    pausa_s: 3
+    timeout_s: 60
+    paginas_max_diagnostico: 8       # páginas del portal que baja como mucho el diagnóstico

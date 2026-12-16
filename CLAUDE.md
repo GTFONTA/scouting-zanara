@@ -144,3 +144,11 @@ Cada hit (oportunidad, casi, gran predio) muestra en el mail y la Sheet: inciden
 - Al mapa van solo los que pidió Gonzalo: inmueble entero (ni unidad funcional, PH, departamento, cochera, parte indivisa, nuda propiedad ni derechos y acciones; se mira el texto del edicto Y el padrón: la partida tiene que ser una parcela entera y sin subparcelas en `ph_archivo`) y más de `remates.m2_construibles_min` m² construibles. El resto se lista como "revisar" en la consola al armar el mapa.
 - A mano: `python tools/remates_boletin.py [--mapa] [--copiar]`. La corrida semanal todavía no lee el Boletín (`remates.leer_en_corrida: false`) hasta que Gonzalo valide la primera lectura.
 - Lectura nunca probada contra el sitio real al 12/12/2026 (el sitio no era accesible desde el entorno donde se escribió): si la primera corrida da 0 secciones o 0 edictos, es falla, no "sin remates".
+
+### Portal de subastas de la Suprema Corte (Gonzalo, 16/12/2026)
+- Gonzalo eligió el portal subastas.scba.gov.ar como fuente principal de remates; el lector del Boletín queda de
+  complemento. Motivo: en 27 secciones judiciales del Boletín (30/10–14/12/2026) no apareció ningún remate de San Isidro;
+  por el Ac. 3604 toda subasta electrónica se publica en el portal al menos 10 días hábiles antes de la puja.
+- El portal no se puede leer desde el servidor de desarrollo: `python tools/diagnostico_portal_subastas.py` baja desde la
+  PC de Gonzalo la portada, los listados que enlace y dos fichas, y deja `runs/diagnostico portal/resumen.txt`.
+  El lector se arma con esa estructura real, no con supuestos.
