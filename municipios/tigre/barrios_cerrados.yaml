@@ -6,6 +6,7 @@
 #   y en el título o la dirección precedidos de "barrio", "country", "club de campo", "Nordelta" o "Villanueva".
 #   Los que también están dibujados en OpenStreetMap se usan además como polígono (tools/barrios_cerrados_osm.py).
 # a_confirmar: NO se aplican; están acá para que Gonzalo diga si son cerrados (pasarlos a nombres).
+#   Los 17 de la primera tanda los confirmó Gonzalo el 17/12/2026.
 # excluir_osm: polígonos que OSM marca como cerrados pero no son barrios de lotes (complejos de departamentos, clubes).
 
 osm_area: "Partido de Tigre"
@@ -101,8 +102,7 @@ nombres:
   - antares
   - jacaranda
   - santa marina
-
-a_confirmar:
+  # confirmados por Gonzalo el 17/12/2026
   - silvestre
   - casuarinas
   - valle claro
@@ -120,6 +120,8 @@ a_confirmar:
   - tigre joven
   - las glorias
   - el talar de pacheco
+
+a_confirmar: []
 
 excluir_osm:
   - quiartier nordelta

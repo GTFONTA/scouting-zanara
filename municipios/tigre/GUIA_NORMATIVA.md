@@ -385,5 +385,5 @@ Las fuentes nuevas están al final.
 - `runs/tigre/2026-12-03_0000_bc_nuevo`: con la regla.
 
 **Mantenimiento.**
-- La lista está en `municipios/tigre/barrios_cerrados.yaml`. Los nombres de `a_confirmar` no se aplican hasta que Gonzalo diga si son cerrados.
+- La lista está en `municipios/tigre/barrios_cerrados.yaml`. Los nombres de `a_confirmar` no se aplican hasta que Gonzalo diga si son cerrados. Los 17 de la primera tanda (Silvestre, Casuarinas, San Pedro, Marinas Golf, El Talar de Pacheco…) los confirmó el 17/12/2026 y pasaron a `nombres` (79 polígonos de OSM).
 - Si se agregan barrios, volver a correr `python tools/barrios_cerrados_osm.py tigre`.
