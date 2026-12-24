@@ -66,6 +66,8 @@ zonificacion:
   zonas_geojson: municipios/vicente_lopez/zonas.geojson
   barrios_geojson: municipios/vicente_lopez/localidades.geojson
   calles_geojson: municipios/vicente_lopez/calles.geojson
+  pin_generico_direcciones_reales: false   # solo San Isidro (Gonzalo, 24/12/2026): acá cuenta textos distintos, como antes
+  pin_generico_republicacion: false        # solo San Isidro (Gonzalo, 24/12/2026)
   fot_max: 2.65                    # C3 y T3L (2,5 residencial); T2 2,8 es para oficinas
   superficie_min_prefiltro: 490.6  # = 1300 / 2,65
 

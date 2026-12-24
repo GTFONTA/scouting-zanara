@@ -29,6 +29,43 @@ def test_generic_pins_need_three_different_streets():
     assert generic_pins(corner) == set() and generic_pins(typo) == set()
 
 
+def test_generic_pins_count_real_addresses_in_san_isidro():
+    """21/12/2026: Reclus al 800, published by several agencies with the address written differently, was taken as a
+    generic pin and got the localidad's highest FOT (3.0 instead of 0.8): 3 false opportunities."""
+    from src.config import load_config
+    from src.locate import mark_generic_pins
+    pin = {"lat": -34.49093, "lon": -58.56205}
+
+    def marked(rows, slug=None):
+        rows = [{**pin, "direccion": d, "barrio": b} for d, b in rows]
+        return mark_generic_pins(rows, load_config(slug)["zonificacion"])
+
+    same_lot = [("Reclus al 800", "La Horqueta"), ("RECLUS 800", "Beccar"), ("Reclus N° 800", "San Isidro"),
+                ("Casa Zona Newman, Reclus al 800", "La Horqueta")]
+    default_pin = [("Acceso Norte - Colectora Par al 600", "La Horqueta"), ("Av La Alameda 0", "La Alameda 2"),
+                   ("Barrio Privado Camino Real", "Camino Real"), ("3 De Febrero 2383", "San Isidro")]
+    assert marked(same_lot) == 0 and marked(default_pin) == 4
+    assert marked(same_lot, "tigre") == marked(same_lot, "san_fernando") == marked(same_lot, "vicente_lopez") == 4
+
+
+def test_generic_pin_takes_the_location_of_another_publication():
+    """21/12/2026: Mosconi al 2700 on the agency's pin got FOT 3.0; the same lots, at other prices, are in Rb3 (0.8)."""
+    from src.locate import republished_at
+    base = {"motivo_descarte": "", "superficie_m2": 1115, "direccion": "General Mosconi al 2700"}
+    lost = {**base, "id": "lost", "direccion": "Mosconi  al 2700", "pin_generico": True, "ubicacion_catastral": "ambigua"}
+    known = {**base, "id": "known", "ubicacion_catastral": "confirmada", "flag_confianza": "exacta", "lat_usada": -34.47,
+             "lon_usada": -58.55}
+    found = lambda *rows, **k: [(r["id"], t["id"]) for r, t in republished_at(list(rows), k.get("confirmed", True))]
+    assert found(lost, known) == [("lost", "known")]
+    closer = {**known, "id": "closer"}
+    assert found(lost, {**known, "superficie_m2": 1109}, closer) == [("lost", "closer")]
+    for other in ({"superficie_m2": 2224}, {"direccion": "Mosconi al 3100"}, {"direccion": "Reclus al 2700"},
+                  {"direccion": "Mosconi"}, {"pin_generico": True}, {"ubicacion_catastral": "ambigua"}):
+        assert found(lost, {**known, **other}) == []
+    assert found({**lost, "pin_generico": False}, known) == []                   # its own pin is good
+    assert found(lost, {**known, "ubicacion_catastral": None}, confirmed=False) == [("lost", "known")]    # no padrón
+
+
 def test_apply_parcel_zone_from_the_parcel():
     from src.padron import apply_parcel
     fot = {"Rm1": 1.2, "Cma1": 1.8, "Rb1": 1.0}.get

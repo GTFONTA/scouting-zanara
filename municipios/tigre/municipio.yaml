@@ -90,6 +90,8 @@ zonificacion:
   zonas_geojson: municipios/tigre/zonas.geojson
   barrios_geojson: municipios/tigre/localidades.geojson
   calles_geojson: municipios/tigre/calles.geojson
+  pin_generico_direcciones_reales: false   # solo San Isidro (Gonzalo, 24/12/2026): acá cuenta textos distintos, como antes
+  pin_generico_republicacion: false        # solo San Isidro (Gonzalo, 24/12/2026)
   rios_geojson: municipios/tigre/fuentes/rios_y_vias_osm.geojson   # camino de sirga (ríos, canales y arroyos de OSM)
   fot_max: 3.75                    # C2a, C2b, TC con premios (FOT residencial 2,5 de las planillas)
   superficie_min_prefiltro: 346.7  # = 1300 / 3.75

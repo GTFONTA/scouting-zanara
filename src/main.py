@@ -22,7 +22,7 @@ from .dedupe import dedupe, share_front, share_surface
 from .evaluate import address_unknown, evaluate, front_matters, lot_product, sections
 from .flags import flags
 from .barrios_cerrados import BarriosCerrados
-from .locate import Locator, mark_generic_pins
+from .locate import Locator, mark_generic_pins, republished_at
 from .normalize import FIELDS, dollar_health, from_mercadolibre, from_zonaprop, normalize
 
 COLUMNS = FIELDS + [
@@ -226,15 +226,9 @@ def process(items_by_portal: dict[str, list[dict]], cfg: dict, comps_history: li
         comps = comparables.collect(normalized, locator, cfg)
         medians = comparables.medians(comparables.merge(comps_history or [], comps, cfg), cfg)
         share_front(normalized, cfg)
-    for r in normalized:
-        sup, price = r.get("superficie_m2"), r.get("precio_usd")
-        if not r["motivo_descarte"] and sup < z["superficie_min_prefiltro"]:
-            r["motivo_descarte"] = "superficie_menor_prefiltro"
-        big = p["activo"] and not r["motivo_descarte"] and sup >= p["sup_min_gran_predio"]   # reported at any price
-        if not r["motivo_descarte"] and r.get("lat") is None and not big and \
-                price / (sup * z["fot_max"]) >= c["incidencia_casi_max_usd"]:
-            # no pin and not a hit even in the best zone of the partido: skip geocoding
-            r["motivo_descarte"] = "incidencia_alta_aun_con_fot_max"
+
+    def place(r: dict) -> None:
+        """Location, parcel and gated community of a listing that is still in."""
         if not r["motivo_descarte"]:
             loc = locator.locate(r)
             r["motivo_descarte"] = loc.pop("motivo_descarte", "")
@@ -253,6 +247,27 @@ def process(items_by_portal: dict[str, list[dict]], cfg: dict, comps_history: li
             if r.get("ubicacion_catastral") != "confirmada" and not (parcels and parcels.generic_pin(r)) and \
                     r.get("flag_confianza") in ("exacta", "geocodificada") and front_matters(r, locator.normativa, p):
                 _use_cadastre(r, cadastre.lookup(r))
+
+    for r in normalized:
+        sup, price = r.get("superficie_m2"), r.get("precio_usd")
+        if not r["motivo_descarte"] and sup < z["superficie_min_prefiltro"]:
+            r["motivo_descarte"] = "superficie_menor_prefiltro"
+        big = p["activo"] and not r["motivo_descarte"] and sup >= p["sup_min_gran_predio"]   # reported at any price
+        if not r["motivo_descarte"] and r.get("lat") is None and not big and \
+                price / (sup * z["fot_max"]) >= c["incidencia_casi_max_usd"]:
+            # no pin and not a hit even in the best zone of the partido: skip geocoding
+            r["motivo_descarte"] = "incidencia_alta_aun_con_fot_max"
+        place(r)
+    if z.get("pin_generico_republicacion"):
+        # a listing on a generic pin takes the location of another publication of the same lot (Gonzalo, 24/12/2026)
+        for r, twin in republished_at(normalized, confirmed=bool(parcels and parcels.padron)):
+            if parcels and r.get("ubicacion_catastral"):
+                parcels.states[r["ubicacion_catastral"]] -= 1          # counted again below
+            for k in ("street_view_candidatas", "superficie_distinta_catastro"):
+                r.pop(k, None)
+            r.update(lat=twin["lat_usada"], lon=twin["lon_usada"], pin_generico=False, direccion_visibilidad="EXACT")
+            r["alertas"].append(f"ubicada_por_otra_publicacion ({twin['id']}: misma calle, altura y superficie)")
+            place(r)
     if p["activo"]:          # the parcel found for one publication of a lot serves the others (other pins)
         share_front([r for r in normalized if not r["motivo_descarte"]], cfg)
     rows = []

@@ -132,6 +132,13 @@ zonificacion:
   pin_generico_min_calles: 3
   pin_generico_min_avisos: 4
   pin_generico_min_barrios: 3
+  # Las "direcciones distintas" se cuentan por calle y altura, no por texto: el mismo lote publicado por varias
+  # inmobiliarias con la dirección escrita distinto no es un pin genérico (Reclus al 800, 3 oportunidades falsas el
+  # 21/12/2026; Gonzalo, 24/12/2026). Solo San Isidro: en Tigre dejaría de marcar pines que sí están mal.
+  pin_generico_direcciones_reales: true
+  # Un aviso con pin genérico toma la ubicación de otra publicación con la misma calle, altura y superficie (±1%) que
+  # tenga la parcela confirmada (Mosconi al 2700, 2 oportunidades falsas el 21/12/2026; Gonzalo, 24/12/2026).
+  pin_generico_republicacion: true
   distancia_max_pin_fuera_m: 1500
 
 portales:

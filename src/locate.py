@@ -42,11 +42,31 @@ def _street_tokens(s: str) -> frozenset:
     return frozenset(w for w in words if w not in _STREET_NOISE and len(w) > 1)
 
 
+def _distinct_addresses(group: list[dict]) -> int:
+    """Different (street or place, number) among the listings of a pin: "Reclus al 800" and "Zona Newman, Reclus 800"
+    are one address, however many ways the agencies write it."""
+    from .padron import parse_address
+    names, out = [], set()
+    for r in group:
+        parts, number = parse_address(r.get("direccion") or "")
+        n = " ".join(sorted(_street_tokens(parts[0]))) if parts else ""
+        if not n:
+            continue
+        k = next((i for i, d in enumerate(names) if set(n.split()) & set(d.split())
+                  or difflib.SequenceMatcher(None, n, d).ratio() >= 0.8), None)
+        if k is None:
+            names.append(n)
+            k = len(names) - 1
+        out.add((k, number))
+    return len(out)
+
+
 def mark_generic_pins(rows: list[dict], z: dict) -> int:
     """Pins the portal gives to many listings without an address (Zonaprop: Tigre centro for lots of Villanueva and
     Nordelta): r["pin_generico"] = True, and the listing is placed by its address, street or barrio instead.
     A point is generic if listings of `pin_generico_min_calles` different streets share it (padron.generic_pins), or
-    `pin_generico_min_avisos` different addresses of `pin_generico_min_barrios` different barrios. Returns how many."""
+    `pin_generico_min_avisos` different addresses of `pin_generico_min_barrios` different barrios. Returns how many.
+    With `pin_generico_direcciones_reales` (San Isidro) those are real addresses; without it, different texts."""
     from .padron import generic_pins
     pins = generic_pins(rows, z.get("pin_generico_min_calles", 3))
     by_pin = {}
@@ -54,7 +74,9 @@ def mark_generic_pins(rows: list[dict], z: dict) -> int:
         if r.get("lat") is not None and r.get("lon") is not None:
             by_pin.setdefault((round(float(r["lat"]), 5), round(float(r["lon"]), 5)), []).append(r)
     for k, group in by_pin.items():
-        if len({_plain(r.get("direccion") or "") for r in group}) >= z.get("pin_generico_min_avisos", 4) and \
+        n_addresses = _distinct_addresses(group) if z.get("pin_generico_direcciones_reales") else \
+            len({_plain(r.get("direccion") or "") for r in group})
+        if n_addresses >= z.get("pin_generico_min_avisos", 4) and \
                 len({_plain(r.get("barrio") or "") for r in group}) >= z.get("pin_generico_min_barrios", 3):
             pins.add(k)
     n = 0
@@ -63,6 +85,32 @@ def mark_generic_pins(rows: list[dict], z: dict) -> int:
             r["pin_generico"] = True
             n += 1
     return n
+
+
+def republished_at(rows: list[dict], confirmed: bool) -> list[tuple[dict, dict]]:
+    """[(listing on a generic pin, the publication of the same lot that says where it is)]: same street, same number
+    and same surface (±1%). Mosconi al 2700 (21/12/2026): the same lots, at prices too different to be deduplicated.
+    confirmed: the other one must have its parcel confirmed; without the padrón, a pin of its own (`exacta`)."""
+    from .padron import parse_address
+
+    def key(r):
+        parts, number = parse_address(r.get("direccion") or "")
+        street = _street_tokens(parts[0]) if len(parts) == 1 else None
+        return (street, number) if street and number else None
+
+    known = {}
+    for r in rows:
+        ok = r.get("ubicacion_catastral") == "confirmada" if confirmed else r.get("flag_confianza") == "exacta"
+        if ok and not r["motivo_descarte"] and not r.get("pin_generico") and r.get("lat_usada") is not None and key(r):
+            known.setdefault(key(r), []).append(r)
+    out = []
+    for r in rows:
+        if r.get("pin_generico") and not r["motivo_descarte"] and r.get("ubicacion_catastral") != "confirmada":
+            sup = r["superficie_m2"]
+            twins = [t for t in known.get(key(r), []) if abs(t["superficie_m2"] - sup) <= 0.01 * sup]
+            if twins:
+                out.append((r, min(twins, key=lambda t: abs(t["superficie_m2"] - sup))))
+    return out
 
 
 def load_normativa(cfg: dict) -> dict[str, list[dict]]:

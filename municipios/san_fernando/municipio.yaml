@@ -73,6 +73,8 @@ zonificacion:
   zonas_geojson: municipios/san_fernando/zonas.geojson
   barrios_geojson: municipios/san_fernando/localidades.geojson
   calles_geojson: municipios/san_fernando/calles.geojson
+  pin_generico_direcciones_reales: false   # solo San Isidro (Gonzalo, 24/12/2026): acá cuenta textos distintos, como antes
+  pin_generico_republicacion: false        # solo San Isidro (Gonzalo, 24/12/2026)
   rios_geojson: municipios/san_fernando/fuentes/rios_osm.geojson   # OSM (tools/municipio_pba.py --solo-rios)
   fot_max: 3.0                     # C1, C2, C2A
   superficie_min_prefiltro: 433.3
