@@ -9,12 +9,14 @@ from src.config import load_config
 K = load_config()["agenda"]
 TUE = datetime(2026, 12, 1, 11, 0)            # a Tuesday; that week's San Isidro ran on Monday 30/11
 SI_DONE = Run("san_isidro", datetime(2026, 11, 30, 10, 30), True)
-LEFT = ["mercadolibre: fichas pendientes: 300 quedan para la próxima corrida"]
+LEFT = ["zonaprop: primera descarga en curso: 1 búsqueda(s) sin terminar"]
+ML_LEFT = ["mercadolibre: fichas pendientes: 300 quedan para la próxima corrida"]
+ML_BLOCKED = ["mercadolibre: falla"]
 
 
 def test_caba_first_until_its_first_download_is_done():
     m, why = decide(TUE, [SI_DONE, Run("caba", datetime(2026, 11, 25, 3, 0), True, LEFT)], K)
-    assert m == "caba" and "fichas pendientes" in why
+    assert m == "caba" and "primera descarga en curso" in why
     done = Run("caba", datetime(2026, 11, 25, 3, 0), True, [])
     assert decide(TUE, [SI_DONE, done], K)[0] == "tigre"                      # never ran
     tigre = Run("tigre", datetime(2026, 11, 26, 11, 0), True, [])
@@ -79,3 +81,31 @@ def test_pending_reads_what_the_run_left(tmp_path):
         encoding="utf-8")
     finished, left = pending(tmp_path)
     assert finished and len(left) == 3 and left[-1] == "mercadolibre: falla"
+
+
+def _all_done(**left):
+    return [SI_DONE] + [Run(m, datetime(2026, 11, 28, 11, 0), True, left.get(m, []))
+                        for m in ("caba", "tigre", "san_fernando", "vicente_lopez")]
+
+
+def test_what_mercado_libre_left_does_not_hold_the_queue():
+    """Gonzalo, 24/12/2026: Tigre, blocked by Mercado Libre, ran every day and nobody else did."""
+    for left in (ML_LEFT, ML_BLOCKED):
+        done = _all_done(tigre=left)
+        assert decide(TUE, done, K)[0] == "caba"
+        assert decide(datetime(2026, 12, 3, 11, 0), done, K)[0] == "san_fernando"
+    both = _all_done(tigre=ML_BLOCKED + LEFT)                                   # Zonaprop unfinished: still first
+    assert decide(TUE, both, K)[0] == "tigre"
+
+
+def test_free_days_go_on_with_tigres_mercado_libre():
+    sat = datetime(2026, 12, 5, 9, 0)
+    done = _all_done(tigre=ML_LEFT, caba=ML_LEFT)                               # only the ones in the config
+    m, why = decide(sat, done, K)
+    assert m == "tigre" and "día libre" in why
+    first = Run("tigre", sat, True, ML_LEFT)
+    assert decide(sat.replace(hour=12), done + [first], K)[0] is None           # 3 h later
+    assert decide(sat.replace(hour=13), done + [first], K)[0] == "tigre"
+    blocked = Run("tigre", sat, True, ["mercadolibre: bloqueo abriendo fichas: x; quedan para la próxima corrida"])
+    assert decide(sat.replace(hour=13), done + [blocked], K)[0] is None         # the block lasts for hours
+    assert decide(sat, _all_done(), K)[0] is None                               # nothing left: free

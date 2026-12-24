@@ -11,9 +11,12 @@ import json
 import random
 import re
 import time
+from datetime import date
 from pathlib import Path
 
 import requests
+
+from .config import path
 
 HEADERS = {
     "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -329,6 +332,25 @@ def _card_total(card: dict) -> float | None:
     return None
 
 
+def _ml_sweep_due(saved: dict | None, days: int) -> bool:
+    """Whether a search has to be downloaded again (calendar days, so a run a few minutes earlier than last
+    week's still counts as a week)."""
+    return not saved or not days or (date.today() - date.fromisoformat(saved["fecha"])).days >= days
+
+
+def _ml_cheapest_first(cards: list[dict], usd: float) -> list[dict]:
+    """Cards by USD per m² of land, so a small batch opens the likeliest hits first. Without surface or price on
+    the card: in the middle. Pesos only need a rough rate here, it's just the order."""
+    def per_m2(card):
+        total, price = _card_total(card), card.get("precio")
+        if not total or not price:
+            return None
+        return price / (usd if card.get("moneda") == "ARS" else 1) / total
+    known = sorted(v for v in map(per_m2, cards) if v is not None)
+    middle = known[len(known) // 2] if known else 0
+    return sorted(cards, key=lambda c: middle if per_m2(c) is None else per_m2(c))
+
+
 def fetch_mercadolibre(cfg: dict, run_dir: Path, cache_path: Path) -> tuple[list[dict], PortalHealth]:
     p = cfg["portales"]["mercadolibre"]
     z, c, prod = cfg["zonificacion"], cfg["criterio"], cfg["productos"]
@@ -339,9 +361,27 @@ def fetch_mercadolibre(cfg: dict, run_dir: Path, cache_path: Path) -> tuple[list
     searches = list(p["busquedas"])
     if prod["activo"]:           # small lots: comparables for loteo (the card is enough, no detail page)
         searches += [{"url": u, "tipologia": "terreno"} for u in prod["comparables"]["busquedas_mercadolibre"]]
+    # Municipios with a big sweep (Tigre: ~94 pages, about what Mercado Libre takes before asking for a captcha):
+    # each search is downloaded every barrido_dias and its listings are kept for the runs in between.
+    sweep_days = p.get("barrido_dias", 0)
+    store_path = path(p["cache_barrido"]) if sweep_days else None
+    store = json.loads(store_path.read_text(encoding="utf-8")) if sweep_days and store_path.exists() else {}
+    from_store: list[str] = []           # dates of the saved lists used in this run
+
+    def use_saved(search: dict) -> None:
+        saved = store.get(search["url"])
+        if saved:
+            from_store.append(saved["fecha"])
+            for card in saved["avisos"]:
+                items.setdefault(card["id"], dict(card))
+
     soft_blocked = False
     for search in searches:
         url, expected, got = search["url"], 0, 0
+        found: list[dict] = []
+        if soft_blocked or not _ml_sweep_due(store.get(url), sweep_days):
+            use_saved(search)
+            continue
         try:
             while url:
                 html = crawler.html(url)
@@ -357,17 +397,27 @@ def fetch_mercadolibre(cfg: dict, run_dir: Path, cache_path: Path) -> tuple[list
                 for card in cards:
                     card["tipologia_busqueda"] = search["tipologia"]
                     items.setdefault(card["id"], card)
+                found += cards
                 got += len(cards)
         except BlockedError as e:
             health.errors.append(f"{search['url']}: {e}; no se piden más páginas ni fichas en esta corrida")
             soft_blocked = True
-            break
+            use_saved(search)
+            continue
         except (RuntimeError, ValueError) as e:
             health.errors.append(f"{search['url']}: {e}")
+            use_saved(search)
             continue
         print(f"  {search['url'].split('.ar/', 1)[-1]}: {got} de {expected} avisos")
         if got < p["cobertura_minima"] * expected:
             health.errors.append(f"{search['url']}: se bajaron {got} de {expected} avisos")
+            use_saved(search)
+        elif sweep_days:
+            store[search["url"]] = {"fecha": date.today().isoformat(), "avisos": found}
+            store_path.write_text(json.dumps(store, ensure_ascii=False), encoding="utf-8")
+    if from_store:
+        health.warnings.append(f"{len(from_store)} búsqueda(s) con la lista guardada (barrido cada {sweep_days} días; "
+                               f"la más vieja, del {date.fromisoformat(min(from_store)):%d/%m})")
 
     # detail pages: only listings not cached yet that could still be a hit
     todo = []
@@ -381,10 +431,16 @@ def fetch_mercadolibre(cfg: dict, run_dir: Path, cache_path: Path) -> tuple[list
                                   or (price >= c["incidencia_casi_max_usd"] * total * z["fot_max"] and not big)):
             continue                      # can't be a hit even with the best zone: no need for the detail
         todo.append(card)
-    if len(todo) > p["max_detalles_por_corrida"]:       # the rest waits for the next run (src/agenda.py reads this)
-        health.warnings.append(f"fichas pendientes: {len(todo) - p['max_detalles_por_corrida']} quedan para la "
-                               f"próxima corrida")
-    todo = [] if soft_blocked else todo[:p["max_detalles_por_corrida"]]
+    if sweep_days:
+        todo = _ml_cheapest_first(todo, p["orden_fichas_usd"])
+    limit = p["max_detalles_por_corrida"]
+    if p.get("max_paginas_con_fichas"):  # what the searches already used comes out of the detail pages
+        limit = max(0, min(limit, p["max_paginas_con_fichas"] - health.pages_ok))
+    if soft_blocked:
+        limit = 0
+    if len(todo) > limit:                # the rest waits for the next run (src/agenda.py reads this)
+        health.warnings.append(f"fichas pendientes: {len(todo) - limit} quedan para la próxima corrida")
+    todo = todo[:limit]
     print(f"  mercadolibre: {len(todo)} fichas nuevas para abrir ({len(cache)} ya en caché)")
     ficha_errors = 0
     empty: list[tuple[str, dict]] = []   # empty detail pages in a row, cached only once a good one follows

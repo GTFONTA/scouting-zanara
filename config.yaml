@@ -176,6 +176,9 @@ portales:
     reintentos: 2
     reintentos_bloqueo: 1
     errores_fichas_max: 10         # fichas sueltas que no abren = aviso menor; más que esto = falla
+    barrido_dias: 0                # 0 = las búsquedas se bajan en cada corrida; 7 = una vez por semana y en el medio se usa
+                                   # la lista guardada en cache_barrido (Tigre: Gonzalo, 24/12/2026)
+    orden_fichas_usd: 1500         # pesos por dólar solo para ordenar las fichas pendientes (USD/m² más bajo primero)
     fichas_vacias_bloqueo: 3       # fichas seguidas sin ningún dato = bloqueo encubierto: no se guardan y se corta (20/12/2026)
     cobertura_minima: 0.95
 
@@ -202,6 +205,8 @@ agenda:
                                    # (Vicente López: Gonzalo, 30/11/2026, recién después de terminar CABA)
   rotacion: [san_isidro, caba, tigre, san_fernando, vicente_lopez, null, null]   # lunes a domingo, una vez terminadas
                                    # (viernes: Vicente López)
+  dias_libres_mercadolibre: [tigre]   # sábado y domingo: siguen las fichas de Mercado Libre pendientes de estos; lo que
+                                   # deja Mercado Libre ya no traba la cola (Gonzalo, 24/12/2026)
   tandas_por_dia: 2                # en primera descarga, hasta 2 tandas del mismo municipio por día...
   horas_entre_tandas: 4            # ...separadas al menos 4 horas
   horas_max_corrida: 4             # una corrida sin terminar más vieja que esto se da por cortada

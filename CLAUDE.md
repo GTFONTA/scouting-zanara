@@ -124,14 +124,16 @@ Cada hit (oportunidad, casi, gran predio) muestra en el mail y la Sheet: inciden
   - el lunes, nada antes de San Isidro;
   - un municipio por día con tráfico a los portales; en primera descarga, hasta 2 tandas por día, separadas 4 h;
   - orden: `primera_descarga` (CABA → Tigre → San Fernando, cada uno hasta terminar); después, la `rotacion` semanal (lunes San Isidro, martes CABA, miércoles Tigre, jueves San Fernando; viernes libre para Vicente López);
-  - un municipio con 3 corridas seguidas que solo fallaron se saltea.
+  - un municipio con 3 corridas seguidas que solo fallaron se saltea;
+  - lo que deja Mercado Libre (captcha, fichas pendientes) no deja a un municipio "sin terminar" (Gonzalo, 24/12/2026: Tigre ocupó la cola del 16 al 24/12). Los de `dias_libres_mercadolibre` (Tigre) lo siguen en los días libres de la rotación (sábado y domingo, hasta 2 tandas; si la primera se bloqueó, no hay segunda).
 - Una corrida "deja algo para la próxima" si su `salud_final.json` dice:
   - primera descarga en curso;
   - fichas pendientes;
   - consultas que quedan para la próxima corrida;
   - se dejó de consultar;
   - un portal con falla.
-- Tigre y San Fernando usan la descarga incremental (45 páginas por tanda) y abren hasta 500 fichas de Mercado Libre por tanda, como CABA.
+- Tigre y San Fernando usan la descarga incremental (45 páginas por tanda), como CABA. San Fernando abre hasta 500 fichas de Mercado Libre por tanda, como CABA; Tigre, 40.
+- Mercado Libre y el captcha (Gonzalo, 24/12/2026): después de ~95 páginas contesta con un control de seguridad (reCAPTCHA, HTTP 200) durante horas. No se sortea: se corta y se pide menos. Las 4 búsquedas de Tigre son ~94 páginas, así que se barren cada `barrido_dias` (7), cada una por su cuenta; entre medio se usa la lista guardada (`data/cache_ml_barrido_tigre.json`) y se abren hasta 40 fichas, primero las de menor USD/m². `max_paginas_con_fichas` (90) deja sin fichas el día del barrido. Un aviso nuevo o una baja de precio de Mercado Libre en Tigre puede tardar una semana o más en verse.
 - `py -3 -m src.agenda --ver` dice qué haría y por qué. Las decisiones quedan en `runs/agenda.log`.
 
 ## Mapa de oportunidades (Gonzalo, 30/11/2026)

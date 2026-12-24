@@ -11,10 +11,13 @@ and sends the mail) and exits. San Isidro keeps its own weekly task (Monday 10:3
   3. One municipio per day with traffic to the portals. A municipio still in its first download may run up to
      tandas_por_dia times that day, horas_entre_tandas apart.
   4. Which one: the first of primera_descarga that is not finished yet (never ran, or its last run left something
-     for the next one: incremental sweep, Mercado Libre detail pages, Ciudad 3D queries, a blocked portal); once all
-     are finished, the municipio of the weekday in rotacion (Monday first) if it didn't run today. A municipio whose
+     for the next one: incremental sweep, Ciudad 3D queries, a blocked portal); once all are finished, the
+     municipio of the weekday in rotacion (Monday first) if it didn't run today. A municipio whose
      last reintentos_falla runs only failed (a blocked or broken search, no progress) is skipped so the queue goes
      on; each of those runs already reported the failure by mail.
+  5. What Mercado Libre left (a captcha, detail pages to open) doesn't make a municipio unfinished: Tigre kept the
+     queue to itself for a week that way (Gonzalo, 24/12/2026). The municipios of dias_libres_mercadolibre go on
+     with it on the days rotacion leaves free, and don't run a second time that day if the first one was blocked.
 
     python -m src.agenda          # decide and run
     python -m src.agenda --ver    # only say what it would do and why
@@ -35,6 +38,7 @@ RUN_DIR = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{4}$")          # real runs; reproce
 SI = "san_isidro"
 LEFT_FOR_NEXT = ("primera descarga en curso", "fichas pendientes", "quedan para la próxima corrida",
                  "se dejó de consultar", "se sigue en la próxima corrida")
+ML = "mercadolibre: "
 
 
 @dataclass
@@ -95,28 +99,39 @@ def decide(now: datetime, history: list[Run], k: dict) -> tuple[str | None, str]
 
     def unfinished(m):
         r = last(m)
-        return r is None or bool(r.pending)
+        return r is None or any(not x.startswith(ML) for x in r.pending)
+
+    def ml_left(m):
+        r = last(m)
+        return [x for x in r.pending if x.startswith(ML)] if r else []
 
     def stuck(m):            # only failures, no progress, in its last runs: let the queue go on
         done = [r for r in history if r.municipio == m and r.finished][-k["reintentos_falla"]:]
         return len(done) == k["reintentos_falla"] and all(
             r.pending and all(x.endswith(": falla") for x in r.pending) for r in done)
+    weekday = (k["rotacion"] + [None] * 7)[now.weekday()]
+    free_day = k.get("dias_libres_mercadolibre") or [] if weekday is None else []
     today = [r for r in history if r.start.date() == now.date()]
     if today:
         m = today[0].municipio
         mine = [r for r in today if r.municipio == m]
-        if m in k["primera_descarga"] and unfinished(m) and not stuck(m) and len(mine) < k["tandas_por_dia"] \
-                and now - mine[-1].start >= timedelta(hours=k["horas_entre_tandas"]):
+        again = len(mine) < k["tandas_por_dia"] and now - mine[-1].start >= timedelta(hours=k["horas_entre_tandas"])
+        if again and m in free_day and not unfinished(m) and ml_left(m) \
+                and not any("bloqueo" in x or x.endswith(": falla") for x in ml_left(m)):
+            return m, f"día libre: otra tanda de fichas de Mercado Libre de {m} ({len(mine) + 1} de {k['tandas_por_dia']} hoy)"
+        if again and m in k["primera_descarga"] and unfinished(m) and not stuck(m):
             return m, f"otra tanda de la primera descarga de {m} ({len(mine) + 1} de {k['tandas_por_dia']} hoy)"
         return None, f"hoy ya corrió {m}"
     for m in k["primera_descarga"]:
         if unfinished(m) and not stuck(m):
             r = last(m)
-            why = "nunca corrió" if r is None else "; ".join(r.pending[:2])
+            why = "nunca corrió" if r is None else "; ".join([x for x in r.pending if not x.startswith(ML)][:2])
             return m, f"primera descarga de {m} sin terminar ({why})"
-    m = (k["rotacion"] + [None] * 7)[now.weekday()]
-    if m and m != SI:
-        return m, f"rotación semanal: hoy le toca a {m}"
+    if weekday and weekday != SI:
+        return weekday, f"rotación semanal: hoy le toca a {weekday}"
+    for m in free_day:
+        if ml_left(m):
+            return m, f"día libre: sigue lo pendiente de Mercado Libre de {m} ({'; '.join(ml_left(m)[:2])})"
     return None, "nada para hoy"
 
 
