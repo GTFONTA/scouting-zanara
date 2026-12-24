@@ -155,10 +155,19 @@ class Ciudad3D:
                                                      {"smp": smp, "area_edificar": round(area)})
         return self.cache["plusvalia"][key]
 
+    def _usig(self, street: str, number: int) -> dict | str | None:
+        """USIG's GeoCodificacion: {x, y}, an error string, or None when it doesn't know the street."""
+        d = self._get(f"{self.c['usig']}/rest/normalizar_y_geocodificar_direcciones",
+                      {"calle": street, "altura": number, "desambiguar": 1})
+        return d.get("GeoCodificacion") if isinstance(d, dict) else None
+
     def geocode(self, address: str) -> tuple[float, float] | None:
         """USIG: street and number in CABA -> (lat, lon); None if it isn't an exact address.
         The service wants street and number apart (calle=Moldes&altura=2477); with the whole address in `calle`
-        it answers the JSON string "Parametros incorrectos." (first night run, 17/11/2026)."""
+        it answers the JSON string "Parametros incorrectos." (first night run, 17/11/2026).
+        For some round numbers ("Plaza al 4400") it recognises the address but answers "GeoCodificacion":
+        "ErrorCalleInexistente", a string instead of {x, y} (CABA error #13, 24/12/2026). The portals round the
+        number to its block, so those are asked once more in the middle of the block (4450)."""
         m = ADDRESS.match(address or "")
         if not m:
             return None
@@ -166,10 +175,11 @@ class Ciudad3D:
         key = f"{street.lower()}|{number}"
         if key not in self.cache["geo"]:
             try:
-                d = self._get(f"{self.c['usig']}/rest/normalizar_y_geocodificar_direcciones",
-                              {"calle": street, "altura": number, "desambiguar": 1})
-                g = (d.get("GeoCodificacion") if isinstance(d, dict) else None) or {}
-                self.cache["geo"][key] = list(_GKBA(float(g["x"]), float(g["y"])))[::-1] if g.get("x") else None
+                g = self._usig(street, number)
+                if isinstance(g, str) and number and number % 100 == 0:
+                    g = self._usig(street, number + 50)
+                self.cache["geo"][key] = list(_GKBA(float(g["x"]), float(g["y"])))[::-1] \
+                    if isinstance(g, dict) and g.get("x") else None
             except (RuntimeError, ValueError, KeyError, TypeError) as e:
                 self.errors.append(f"geocodificación {address[:40]}: {e}")
                 return None

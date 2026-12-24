@@ -269,6 +269,34 @@ def test_caba_geocoder_sends_street_and_number_apart(monkeypatch, caba):
     assert c3d.geocode("Moldes 2477") is None                          # a string answer: no position, no crash
 
 
+def test_caba_geocoder_error_string_on_a_round_number(monkeypatch, caba):
+    """CABA error #13 (24/12/2026): for "Plaza Al 4400" USIG answers "GeoCodificacion": "ErrorCalleInexistente" (a
+    string, not {x, y}): the listing was lost with an AttributeError. Asked again in the middle of the block."""
+    sent, known = [], {"Plaza": {4450}, "Sin Suerte": set()}
+    usual = requests.Session.get
+
+    def get(self, url, params=None, **kw):
+        if "normalizar_y_geocodificar" not in url:
+            return usual(self, url, params, **kw)
+        sent.append((params["calle"], params["altura"]))
+        ok = params["altura"] in known[params["calle"]]
+        return FakeResp({"Normalizacion": {"TipoResultado": "DireccionNormalizada"},
+                         "GeoCodificacion": {"x": "97623.9056737", "y": "108715.365736"} if ok else "ErrorCalleInexistente"})
+    monkeypatch.setattr(requests.Session, "get", get)
+
+    items = _zonaprop_items([(None, None, 617, 1500000)] * 3)
+    for it, address in zip(items, ("Plaza Al 4400", "Sin Suerte Al 4400", "Sin Suerte 4417")):
+        it["postingLocation"]["address"]["name"] = address
+    health = []
+    found, lost, exact = motor_caba.process({"zonaprop": items}, caba, health)
+    assert found["flag_confianza"] == "geocodificada" and found["smp"]
+    assert -34.56 < found["lat_usada"] < -34.54 and -58.50 < found["lon_usada"] < -58.48         # Saavedra
+    assert lost["motivo_descarte"] == exact["motivo_descarte"] == "sin_ubicacion"                # a clear reason
+    # an exact number isn't moved to another one
+    assert sent == [("Plaza", 4400), ("Plaza", 4450), ("Sin Suerte", 4400), ("Sin Suerte", 4450), ("Sin Suerte", 4417)]
+    assert not health[-1]["falla"]
+
+
 def test_caba_generic_pin_is_located_by_address(caba):
     """18/11/2026: Mendoza lots loaded as 'Capital Federal' all sat on the portal's default pin."""
     pts = [(-34.5600, -58.4620, 617, 1500000)] * 4

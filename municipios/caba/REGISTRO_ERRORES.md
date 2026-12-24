@@ -118,6 +118,21 @@ Además: el mismo aviso está en Zonaprop (zonaprop-57114489) con **255 m²** y 
 - **A confirmar en la primera corrida real:** el formato de la ficha finalizada salió de la captura (texto en la misma URL). Si Zonaprop respondiera distinto, las fichas quedan "sin interpretar" y no se da de baja nada; si no se interpreta ninguna, es falla en el mail.
 - **Es general o propio de CABA:** el mecanismo incremental es común (`src/fetch.py`). Lo usan CABA y Tigre (`data/incremental_zonaprop_tigre.json.gz`). San Isidro baja todo cada semana, así que ahí un aviso finalizado dura como mucho una semana.
 
+## Error #13 (24/12/2026): avisos perdidos porque USIG contesta un texto en vez de las coordenadas
+
+- **Qué se veía:** falla de "Ciudad 3D" en el mail y en la agenda, `AttributeError: 'str' object has no attribute 'get'`, y 1 o 2 avisos por corrida descartados como `error_evaluacion`: `MLA4276280122` (08/12 y 09/12), `MLA4313762806` y `MLA4307053402` (15/12).
+- **Causa:** no era Ciudad 3D sino el geocodificador de USIG, que se usa en los avisos sin pin. Para algunas alturas redondas reconoce la dirección (`TipoResultado: DireccionNormalizada`), pero en `GeoCodificacion` contesta el texto `"ErrorCalleInexistente"` en vez de `{x, y}`. Pasa con Plaza 4400, 4300 y 4200 y con Ricardo Gutiérrez 3100 y 3200; con Plaza 4450 o Ricardo Gutiérrez 3150 contesta bien. `geocode` (`src/motor_caba.py`) esperaba siempre un objeto.
+- **Corrección:** si contesta un texto y la altura es una centena justa ("Plaza al 4400" es la cuadra del 4400 al 4499), se consulta una vez más a mitad de cuadra (4450). Si tampoco lo ubica, o si la altura es exacta, el aviso queda como `sin_ubicacion`, sin falla. Test: `test_caba_geocoder_error_string_on_a_round_number`.
+- **Caché:** no había entradas malas. El error saltaba antes de guardar la respuesta, así que no hubo que sacar nada.
+- **Los tres avisos, con el arreglo:**
+
+| Aviso | Resultado |
+|---|---|
+| `MLA4276280122` y `MLA4307053402` (el mismo lote de 318 m², Plaza al 4400, Saavedra, USD 270.000) | Casi multifamiliar: 1.187 m² construibles, 258,7 USD/m² con plusvalía, ratio 0,83. La parcela es dudosa: el punto cae en Correa 4050 y el motor suma dos parcelas (298 m²) que el aviso no menciona. Hay que verificar el lote a mano |
+| `MLA4313762806` (285 m², Ricardo Gutiérrez al 3100, Villa del Parque, USD 330.000) | Descartado por `incidencia_alta` (ratio 1,54). Calculado sin emparejar la parcela: el punto cae en Melincué 3111, de 117 m² |
+
+- **Es general o propio de CABA:** propio de CABA. Los otros municipios no usan USIG.
+
 ## Pendientes para otros municipios
 
 | Error | San Isidro | Tigre | San Fernando | Vicente López |
