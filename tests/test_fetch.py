@@ -141,3 +141,62 @@ def test_ml_detail_page():
             '"location":{"latitude":"-34.47","longitude":"-58.51"}"item_address":"Rolón 2300"')
     d = fetch._ml_detail(html)
     assert d["superficie_total"] == "1.200 m²" and d["lat"] == -34.47 and d["direccion"] == "Rolón 2300"
+
+
+# ---------------------------------------------------------------- Mercado Libre: soft block (from 08/12/2026)
+
+def _ml_cfg(searches):
+    return {"portales": {"mercadolibre": {"busquedas": [{"url": u, "tipologia": "terreno"} for u in searches],
+                                          "cobertura_minima": 0.9, "max_detalles_por_corrida": 50,
+                                          "pausa_entre_paginas_s": 0, "reintentos": 0, "fichas_vacias_bloqueo": 3}},
+            "zonificacion": {"superficie_min_prefiltro": 400, "fot_max": 3},
+            "criterio": {"incidencia_casi_max_usd": 500}, "productos": {"activo": False}}
+
+
+def _ml_results(ids):
+    cards = []
+    for i in ids:
+        card = {"unique_id": i, "metadata": {"id": i, "url": f"x.mercadolibre.com.ar/{i}"},
+                "components": [{"type": "price", "price": {"current_price": {"value": 1, "currency": "USD"}}}]}
+        cards.append('{"polycard":{' + json.dumps(card)[1:] + '}')
+    return '"results":[' + ",".join(cards) + '],"results_limit":' + str(len(ids))
+
+
+def test_ml_page_without_listings_stops_mercadolibre_for_the_run(tmp_path, monkeypatch):
+    asked = []
+
+    def html(self, url):
+        asked.append(url)
+        return "<html>nada</html>"
+    monkeypatch.setattr(fetch._Crawler, "html", html)
+    out, h = fetch.fetch_mercadolibre(_ml_cfg(["https://x/a", "https://x/b"]), tmp_path, tmp_path / "c.json")
+    assert asked == ["https://x/a"]                       # the second search is not even asked for
+    assert h.failed and "posible bloqueo" in h.errors[0]
+    assert (tmp_path / "ml_sin_avisos_1.html").exists()
+
+
+def test_ml_empty_detail_pages_in_a_row_are_a_block_and_not_cached(tmp_path, monkeypatch):
+    def html(self, url):
+        if url.startswith("https://x/"):
+            return _ml_results(["MLA1", "MLA2", "MLA3", "MLA4", "MLA5"])
+        if url.endswith("MLA1"):
+            return '"location":{"latitude":"-34.47","longitude":"-58.51"}'
+        return "<html>vacía</html>"
+    monkeypatch.setattr(fetch._Crawler, "html", html)
+    out, h = fetch.fetch_mercadolibre(_ml_cfg(["https://x/a"]), tmp_path, tmp_path / "c.json")
+    cache = json.loads((tmp_path / "c.json").read_text(encoding="utf-8"))
+    assert list(cache) == ["MLA1"]                        # MLA2-4 empty in a row: not cached, MLA5 not opened
+    assert any("bloqueo abriendo fichas" in e for e in h.errors)
+
+
+def test_ml_isolated_empty_detail_page_is_cached(tmp_path, monkeypatch):
+    def html(self, url):
+        if url.startswith("https://x/"):
+            return _ml_results(["MLA1", "MLA2"])
+        if url.endswith("MLA1"):
+            return "<html>vacía</html>"                   # e.g. a listing just taken down
+        return '"location":{"latitude":"-34.47","longitude":"-58.51"}'
+    monkeypatch.setattr(fetch._Crawler, "html", html)
+    out, h = fetch.fetch_mercadolibre(_ml_cfg(["https://x/a"]), tmp_path, tmp_path / "c.json")
+    cache = json.loads((tmp_path / "c.json").read_text(encoding="utf-8"))
+    assert set(cache) == {"MLA1", "MLA2"} and not h.errors

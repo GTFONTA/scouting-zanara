@@ -176,6 +176,7 @@ portales:
     reintentos: 2
     reintentos_bloqueo: 1
     errores_fichas_max: 10         # fichas sueltas que no abren = aviso menor; más que esto = falla
+    fichas_vacias_bloqueo: 3       # fichas seguidas sin ningún dato = bloqueo encubierto: no se guardan y se corta (20/12/2026)
     cobertura_minima: 0.95
 
   argenprop:

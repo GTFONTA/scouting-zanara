@@ -308,6 +308,19 @@ def _ml_detail(html: str) -> dict:
     }
 
 
+def _ml_detail_empty(d: dict) -> bool:
+    """A detail page with nothing in it: no pin, no surface, no description, no type, no address."""
+    return not any(d.get(k) for k in ("lat", "superficie_total", "superficie_cubierta", "superficie_terreno",
+                                       "descripcion", "tipo_inmueble", "direccion"))
+
+
+def _ml_keep_page(run_dir: Path, name: str, url: str, html: str, keep: int = 3) -> None:
+    """Keep the first pages Mercado Libre answered instead of what was expected, to see what they are."""
+    n = len(list(run_dir.glob(f"{name}_*.html"))) + 1
+    if n <= keep:
+        (run_dir / f"{name}_{n}.html").write_text(f"<!-- {url} -->\n{html}", encoding="utf-8")
+
+
 def _card_total(card: dict) -> float | None:
     for t in card["atributos_card"]:
         m = re.match(r"([\d.,]+)\s*m²\s*totales", t)
@@ -326,16 +339,29 @@ def fetch_mercadolibre(cfg: dict, run_dir: Path, cache_path: Path) -> tuple[list
     searches = list(p["busquedas"])
     if prod["activo"]:           # small lots: comparables for loteo (the card is enough, no detail page)
         searches += [{"url": u, "tipologia": "terreno"} for u in prod["comparables"]["busquedas_mercadolibre"]]
+    soft_blocked = False
     for search in searches:
         url, expected, got = search["url"], 0, 0
         try:
             while url:
-                cards, url, total = _ml_cards(crawler.html(url))
+                html = crawler.html(url)
+                try:
+                    cards, next_url, total = _ml_cards(html)
+                except ValueError:
+                    # From 08/12/2026 Mercado Libre answers with HTTP 200 and no listings after a heavy sweep
+                    # (Tigre, CABA), for hours: a soft block. Keep the page and stop asking for this run.
+                    _ml_keep_page(run_dir, "ml_sin_avisos", url, html)
+                    raise BlockedError("Mercado Libre devolvió una página sin avisos (posible bloqueo)")
+                url = next_url
                 expected = expected or total
                 for card in cards:
                     card["tipologia_busqueda"] = search["tipologia"]
                     items.setdefault(card["id"], card)
                 got += len(cards)
+        except BlockedError as e:
+            health.errors.append(f"{search['url']}: {e}; no se piden más páginas ni fichas en esta corrida")
+            soft_blocked = True
+            break
         except (RuntimeError, ValueError) as e:
             health.errors.append(f"{search['url']}: {e}")
             continue
@@ -358,14 +384,28 @@ def fetch_mercadolibre(cfg: dict, run_dir: Path, cache_path: Path) -> tuple[list
     if len(todo) > p["max_detalles_por_corrida"]:       # the rest waits for the next run (src/agenda.py reads this)
         health.warnings.append(f"fichas pendientes: {len(todo) - p['max_detalles_por_corrida']} quedan para la "
                                f"próxima corrida")
-    todo = todo[:p["max_detalles_por_corrida"]]
+    todo = [] if soft_blocked else todo[:p["max_detalles_por_corrida"]]
     print(f"  mercadolibre: {len(todo)} fichas nuevas para abrir ({len(cache)} ya en caché)")
     ficha_errors = 0
+    empty: list[tuple[str, dict]] = []   # empty detail pages in a row, cached only once a good one follows
     for i, card in enumerate(todo, 1):
         try:
-            cache[card["id"]] = _ml_detail(crawler.html(card["url"]))
+            html = crawler.html(card["url"])
+            detail = _ml_detail(html)
+            if _ml_detail_empty(detail):
+                # a soft block also serves empty detail pages (1.741 were cached that way, 08-20/12/2026,
+                # and never reopened): several in a row = blocked, nothing of them is cached
+                _ml_keep_page(run_dir, "ml_ficha_vacia", card["url"], html)
+                empty.append((card["id"], detail))
+                if len(empty) >= p.get("fichas_vacias_bloqueo", 3):
+                    raise BlockedError(f"{len(empty)} fichas seguidas sin datos (posible bloqueo)")
+                continue
+            for cid, d in empty:             # isolated empty pages (e.g. a listing just taken down)
+                cache[cid] = d
+            empty = []
+            cache[card["id"]] = detail
         except BlockedError as e:            # blocked: stop opening detail pages, it is a real failure
-            health.errors.append(f"bloqueo abriendo fichas: {e}")
+            health.errors.append(f"bloqueo abriendo fichas: {e}; las que faltan quedan para la próxima corrida")
             break
         except (RuntimeError, ValueError) as e:
             # one listing that doesn't open is not a failure of the portal (it's retried next week)
